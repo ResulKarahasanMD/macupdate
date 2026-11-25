@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# macupdate — macOS güncelleme, bakım ve sağlık aracı
-# v6.0.7 — gerçek dry-run, gürültüsüz durumlar, modül kaydı, güvenli varsayılanlar
+# macupdate — macOS update, maintenance and health tool
+# v6.0.7 — real dry-run, noise-free statuses, module registry, safe defaults
 #
-# Temel kullanım:
-#   macupdate                         # Güvenli çekirdek güncellemeler
-#   macupdate --report                # Güncelleme yapmadan kapsamlı rapor
-#   macupdate --dry-run               # Yapılacak komutları göster (hiçbirini çalıştırmaz)
-#   macupdate --doctor                # Kurulum/izin/sağlık kontrolleri
-#   macupdate --only <modül>[,<modül>]  # Seçili modüller (grubu kendiliğinden açar)
-#   macupdate --list-modules          # Modülleri gruplarıyla listele
+# Basic usage:
+#   macupdate                         # Safe core updates
+#   macupdate --report                # Comprehensive report without updating
+#   macupdate --dry-run               # Show the commands it would run (runs none of them)
+#   macupdate --doctor                # Installation/permission/health checks
+#   macupdate --only <module>[,<module>]  # Selected modules (enables their group automatically)
+#   macupdate --list-modules          # List modules with their groups
 #
-# Sistem ve bakım:
+# System and maintenance:
 #   macupdate --install-system-updates
 #   macupdate --greedy
 #   macupdate --maintenance [--xcode-clean]
@@ -19,138 +19,138 @@
 #   macupdate --go-clean
 #   macupdate --aggressive-clean
 #
-# Genişletilmiş gruplar:
+# Extended groups:
 #   macupdate --extended
 #   macupdate --editors
 #   macupdate --deep-clean
 #   macupdate --ollama-update
 #   macupdate --repos [path]          # ~/projects/{public,private,clones}
-#                                     # depoları: fetch + yalnız fast-forward
+#                                     # repositories: fetch + fast-forward only
 #   macupdate --audit
 #   macupdate --inventory [path]
 #   macupdate --all                   # extended + editors + maintenance
-#                                     # (deep-clean dahil DEĞİL; ayrıca iste)
+#                                     # (deep-clean is NOT included; request it separately)
 #
-# Otomasyon:
-#   macupdate --json                  # İnsan özeti + JSON dosyası
-#   macupdate --json-only             # stdout yalnız JSON
+# Automation:
+#   macupdate --json                  # Human summary + JSON file
+#   macupdate --json-only             # stdout is JSON only
 #   macupdate --json-file <path>
 #   macupdate --quiet
 #   macupdate --notify
-#   macupdate --yes                   # Onay sorularını evet say (deep-clean vb.)
+#   macupdate --yes                   # Treat confirmation prompts as yes (deep-clean etc.)
 #   macupdate --init-config
-#   macupdate --unlock                # Yalnız bayat kilidi temizler
+#   macupdate --unlock                # Only clears a stale lock
 #
-# Çıkış kodları:
-#   0   her şey tamam (güncel/güncellendi/atlandı)
-#   1   en az bir modül hata verdi
-#   2   en az bir modül kısmi kaldı ya da yeniden başlatma gerekiyor
-#   64  kullanım hatası (bilinmeyen parametre/modül)
-#   69  macOS değil
-#   75  başka bir macupdate çalışıyor (kilit)
+# Exit codes:
+#   0   everything OK (up to date/updated/skipped)
+#   1   at least one module failed
+#   2   at least one module was left partial or a restart is required
+#   64  usage error (unknown parameter/module)
+#   69  not macOS
+#   75  another macupdate is running (lock)
 #
 # Config: ~/.config/macupdate/config.sh
-# Log:    ~/.cache/macupdate/macupdate-YYYYMMDD-HHMMSS.log  (latest.log → son)
+# Log:    ~/.cache/macupdate/macupdate-YYYYMMDD-HHMMSS.log  (latest.log → latest)
 # JSON:   ~/.cache/macupdate/macupdate-YYYYMMDD-HHMMSS.json
 #
-# Güvenlik ilkeleri:
-#   • --dry-run hiçbir değiştiren komutu çalıştırmaz; yalnız salt-okunur
-#     sorgular (outdated/list/doctor) koşar.
-#   • Varsayılan çalıştırma cache silmez (npm/uv/pnpm/yarn cache, Docker,
-#     Xcode, Go modcache, SwiftPM). Bunlar --maintenance/--aggressive-clean ister.
-#   • deep-clean silmeden önce onay ister; tty yoksa --yes olmadan silmez.
-#   • conda'ya dokunulmaz (yalnız sürüm raporu); sudo gem/chown yapılmaz.
-#   • Durumlar gerçek sonuca göre: sayımlar yalnız stdout'tan yapılır,
-#     brew doctor uyarısı ve pinned formula'lar "kısmi" saydırmaz.
-#   • run.lock PID, süreç komutu, host ve benzersiz token ile doğrulanır.
+# Safety principles:
+#   • --dry-run never runs a command that changes anything; it only runs read-only
+#     queries (outdated/list/doctor).
+#   • A default run does not delete caches (npm/uv/pnpm/yarn cache, Docker,
+#     Xcode, Go modcache, SwiftPM). Those require --maintenance/--aggressive-clean.
+#   • deep-clean asks for confirmation before deleting; without a tty it does not delete unless --yes is given.
+#   • conda is never touched (version report only); no sudo gem/chown.
+#   • Statuses follow the real outcome: counts are taken from stdout only,
+#     and a brew doctor warning or pinned formulae do not count as "partial".
+#   • run.lock is validated by PID, process command, host and a unique token.
 #
-# v6.0.7 değişiklikleri:
-#   • GREEDY_EXCLUDE varsayılanı boş. Önceki sürümler yazarın kendi cask
-#     listesini varsayılan olarak taşıyordu; liste artık config.sh'de
-#     tutulur:  GREEDY_EXCLUDE+=(cask-adi baska-cask)
-#   • DÜZELTME: --dry-run eski günlükleri siliyordu (rotate_logs dry-run'da da
-#     çalışıyordu: LOG_MAX_DAYS'ten eski ve LOG_MAX_FILES'ı aşan günlükler).
-#     Günlük döndürme artık dry-run'da atlanır.
+# v6.0.7 changes:
+#   • GREEDY_EXCLUDE defaults to empty. Earlier versions shipped the author's own cask
+#     list as the default; the list now lives in
+#     config.sh:  GREEDY_EXCLUDE+=(cask-name another-cask)
+#   • FIX: --dry-run deleted old logs (rotate_logs also ran in dry-run:
+#     logs older than LOG_MAX_DAYS and beyond LOG_MAX_FILES).
+#     Log rotation is now skipped in dry-run.
 #
-# v6.0.6 değişiklikleri (--all çıktısındaki yanlış durumlar):
-#   • aws: çalışmayan ikili (ör. Rosetta'sız x86_64) uyarı + kısmi; "brew
-#     upgrade ile yapıldı" iddiası kalktı, kurulum türü raporlanır.
-#   • mise: self-update/upgrade hatası kısmi (yutulmuyordu); brew'le kurulu
-#     mise'de self-update çağrılmaz.
-#   • pyenv: pyenv-update eklentisi yoksa `pyenv update` çağrılmaz.
-#   • vscode: `code` komutu Cursor.app'e aitse atlanır (eklentiler cursor
-#     modülünde; iki kez --force kuruluyordu).
-#   • cache: uv süreci çalışıyorsa (uvx MCP sunucuları kilidi tutar) uv cache
-#     prune 60 sn beklemeden atlanır.
-#   • omz: banner ve git çıktısı yerine "eklenti +N commit"; hook'lar kapalı.
-#   • Testler: ortadaki `! cmd` doğrulamaları bats'ta set -e'den muaftı (hiç
-#     denetlenmiyordu); `|| false` ile zorunlu hale getirildi.
+# v6.0.6 changes (wrong statuses in --all output):
+#   • aws: a binary that does not run (e.g. x86_64 without Rosetta) is a warning + partial; the "done
+#     with brew upgrade" claim is gone, and the install type is reported.
+#   • mise: a self-update/upgrade failure is partial (it used to be swallowed); self-update
+#     is not called for mise installed with brew.
+#   • pyenv: `pyenv update` is not called if the pyenv-update plugin is missing.
+#   • vscode: skipped if the `code` command belongs to Cursor.app (the extensions are in the cursor
+#     module; they were being installed twice with --force).
+#   • cache: if a uv process is running (uvx MCP servers hold the lock), uv cache
+#     prune is skipped without waiting 60 s.
+#   • omz: "plugin +N commit" instead of the banner and git output; hooks are disabled.
+#   • Tests: `! cmd` assertions in the middle of a test were exempt from set -e in bats (never
+#     actually checked); they are now enforced with `|| false`.
 #
-# v6.0.5 değişiklikleri:
-#   • --repos --dry-run depoları kova başına tek satırda listeler (40 ayrı
-#     komut satırı yerine).
-#   • --repos: fetch --prune ile uzak dalı silinmiş (upstream'i kalmamış)
-#     depo sessizce "güncel" sayılmaz, adıyla bildirilir.
+# v6.0.5 changes:
+#   • --repos --dry-run lists the repositories on a single line per bucket (instead of 40 separate
+#     command lines).
+#   • --repos: a repository whose remote branch was deleted by fetch --prune (no upstream left)
+#     is no longer silently counted as "up to date"; it is reported by name.
 #
-# v6.0.4 değişiklikleri:
-#   • --repos yeniden yazıldı: ~/projects/{public,private,clones} kovalarının
-#     doğrudan alt depoları (REPOS_BUCKETS ile değişir; yerel/ ve iç içe
-#     klonlar hariç). Ağsız ön eleme: remote'suz, detached, upstream'siz ve
-#     izlenen dosyası değişmiş depolara dokunulmaz (adlar logda). Kalanlar
-#     paralel `git fetch --all --prune` (MACUPDATE_REPOS_JOBS=4, depo başı
-#     MACUPDATE_REPOS_TIMEOUT=60 sn, şifre/onay istemi beklemez) ve yalnız
-#     `git merge --ff-only @{u}`; depo hook'ları çalıştırılmaz. Ayrışmış ya da
-#     fetch'i başarısız depo adıyla "kısmi". Hâlâ yalnız --repos ile çalışır.
+# v6.0.4 changes:
+#   • --repos rewritten: direct child repositories of the ~/projects/{public,private,clones}
+#     buckets (changeable with REPOS_BUCKETS; yerel/ ("local") and nested
+#     clones excluded). Network-free pre-filter: repositories with no remote, a detached HEAD, no upstream, or
+#     modified tracked files are not touched (names in the log). The rest get a
+#     parallel `git fetch --all --prune` (MACUPDATE_REPOS_JOBS=4, per repository
+#     MACUPDATE_REPOS_TIMEOUT=60 s, no waiting on password/confirmation prompts) and only
+#     `git merge --ff-only @{u}`; repository hooks are not run. A diverged repository or
+#     one whose fetch failed is "partial", by name. Still runs only with --repos.
 #
-# v6.0.3 değişiklikleri:
-#   • DÜZELTME: deep-clean app-cache Xcode CodingAssistant dizinlerini
-#     (Agents/claude, Agents/codex = indirilmiş ajanlar; codex/ = Codex'in
-#     ayar/oturum dizini) "cache" diye siliyordu; listeden çıkarıldı.
-#   • node/python/rust kısmi gerekçesi başarısız alt komutu adıyla verir
-#     ("başarısız: bun upgrade").
-#   • Onay sorusu nedeni ayırır (tty yok / N sn yanıt yok / hayır); süre
-#     MACUPDATE_CONFIRM_TIMEOUT (varsayılan 60 sn); karar loga yazılır.
-#   • Log dosyasına ANSI renk kodu yazılmaz.
-#   • Ruby: gem update yalnız kullanıcının kurduğu gem'lere uygulanır; Ruby
-#     ile gelen (varsayılan/bundled) gem'ler atlanır ve "hâlâ eski" sayılmaz
-#     (argümansız gem update io-wait 1.0.0 ve rdoc 8.1.0'ı kurmuştu: her gem
-#     komutunda deprecation ve "already initialized constant" uyarıları).
+# v6.0.3 changes:
+#   • FIX: deep-clean app-cache was deleting the Xcode CodingAssistant directories
+#     (Agents/claude, Agents/codex = downloaded agents; codex/ = Codex's
+#     settings/session directory) as "cache"; they were removed from the list.
+#   • node/python/rust give the reason for partial by naming the failed subcommand
+#     ("failed: bun upgrade").
+#   • The confirmation prompt distinguishes the cause (no tty / no answer in N s / no); the timeout is
+#     MACUPDATE_CONFIRM_TIMEOUT (default 60 s); the decision is written to the log.
+#   • No ANSI color codes are written to the log file.
+#   • Ruby: gem update only applies to gems the user installed; gems that come
+#     with Ruby (default/bundled) are skipped and not counted as "still outdated"
+#     (gem update without arguments had installed io-wait 1.0.0 and rdoc 8.1.0: on every gem
+#     command, deprecation and "already initialized constant" warnings).
 #
-# v6.0.2 değişiklikleri:
-#   • DÜZELTME: volta altında `npm update -g` her volta paketini sürüm aynı
-#     olsa da yeniden kuruyordu (npm REPLACE); allowScripts uyarıları her
-#     koşuda node'u "kısmi" ve çıkış kodunu 2 yapıyordu. Artık `npm view` ile
-#     yalnız yeni sürümü olan paket güncellenir; --dry-run/--report sayar.
-#   • HOMEBREW_NO_REQUIRE_TAP_TRUST export edilmez (Homebrew 7'de kullanımdan
-#     kalktı, her brew komutunda uyarı basıyordu).
-#   • brew-services: "error" durumundaki servis uyarılır; yalnız "none"
-#     olmayan servisler gösterilir.
-#   • Başlık kutusu hizalı; atlanan modülün gerekçesi tek satır; en yavaş
-#     modül süreleri hizalı; softwareupdate başlık gürültüsü gösterilmez;
-#     rustup update kendini denetlediyse rustup self update tekrarlanmaz.
+# v6.0.2 changes:
+#   • FIX: under Volta, `npm update -g` reinstalled every Volta package even when the version
+#     was the same (npm REPLACE); allowScripts warnings made node "partial" and the exit code 2
+#     on every run. Now `npm view` is used so that
+#     only packages with a newer version are updated; --dry-run/--report count them.
+#   • HOMEBREW_NO_REQUIRE_TAP_TRUST is not exported (deprecated in Homebrew 7,
+#     it printed a warning on every brew command).
+#   • brew-services: a service in the "error" state is warned about; only services that are not
+#     "none" are shown.
+#   • The header box is aligned; a skipped module's reason is a single line; the slowest
+#     module durations are aligned; softwareupdate header noise is not shown;
+#     rustup self update is not repeated if rustup update already checked itself.
 #
-# v6.0.1 değişiklikleri:
-#   • Ruby ön-kontrolü plugins/ altındaki symlink'leri de denetler (brew
-#     Ruby'de rdoc_plugin.rb → Cellar'daki salt-okunur dosya → EACCES).
-#   • Node: volta paketlerinin sürüm değişimi sayılır ("0 güncellendi"
-#     yanıltmasın); kısmi gerekçeleri (engellenen script, hâlâ eski, hata)
-#     birlikte raporlanır.
+# v6.0.1 changes:
+#   • The Ruby pre-check also inspects symlinks under plugins/ (in brew
+#     Ruby, rdoc_plugin.rb → a read-only file in the Cellar → EACCES).
+#   • Node: version changes of Volta packages are counted (so "0 updated" is not
+#     misleading); the partial reasons (blocked script, still outdated, error) are
+#     reported together.
 #
-# v6.0.0 değişiklikleri (v5'e göre):
-#   • DÜZELTME: --dry-run pipx upgrade-all, rustup update, cargo install-update
-#     komutlarını gerçekten çalıştırıyordu.
-#   • DÜZELTME: Ruby "N gem hâlâ eski" sayımı stderr uyarılarını sayıyordu.
-#   • DÜZELTME: MAS_SKIP_IDS ile atlanan uygulama "kaldı" sayılıyordu.
-#   • DÜZELTME: --only doğrulanmıyordu; kilide takılan çalıştırma boş log
-#     bırakıyordu; --json-only stdout'una alt komut çıktısı karışıyordu.
-#   • Kullanım hatası 2 yerine 64 (2 = kısmi). Yeni durum: "planned" (dry-run).
-#   • Volta'nın paketlediği npm sayılmaz; npm allowScripts engeli paket adıyla
-#     raporlanır; pnpm global paket yoksa atlanır; uv tool upgrade --all eklendi.
-#   • yarn/pnpm/uv/npm cache bakımı --maintenance'a taşındı; uv cache prune
-#     zaman aşımlı (MACUPDATE_UV_PRUNE_TIMEOUT, varsayılan 60 sn).
-#   • conda update kaldırıldı; SwiftPM/composer cache silme --aggressive-clean'e.
-#   • --all artık deep-clean içermez; deep-clean onay ister.
-#   • --list-modules, --only a,b; latest.log symlink'i geri geldi.
+# v6.0.0 changes (compared to v5):
+#   • FIX: --dry-run actually ran the pipx upgrade-all, rustup update and cargo install-update
+#     commands.
+#   • FIX: the Ruby "N gems still outdated" count included stderr warnings.
+#   • FIX: an app skipped via MAS_SKIP_IDS was counted as "left over".
+#   • FIX: --only was not validated; a run blocked by the lock left an empty log
+#     behind; subcommand output got mixed into --json-only stdout.
+#   • Usage error is 64 instead of 2 (2 = partial). New status: "planned" (dry-run).
+#   • The npm bundled by Volta is not counted; an npm allowScripts block is reported
+#     with the package name; pnpm is skipped if there are no global packages; uv tool upgrade --all was added.
+#   • yarn/pnpm/uv/npm cache maintenance moved to --maintenance; uv cache prune
+#     has a timeout (MACUPDATE_UV_PRUNE_TIMEOUT, default 60 s).
+#   • conda update removed; SwiftPM/composer cache deletion moved to --aggressive-clean.
+#   • --all no longer includes deep-clean; deep-clean asks for confirmation.
+#   • --list-modules, --only a,b; the latest.log symlink is back.
 # ----------------------------------------------------------------------
 
 # ── Bash 4.3+ requirement ─────────────────────────────────────────────
@@ -767,13 +767,13 @@ init_config() {
         exit 0
     fi
     cat >"$CONFIG_FILE" <<'CFG'
-# macupdate v6 yapılandırması
+# macupdate v6 configuration
 GREEDY=0
 NOTIFY=0
 LOG_MAX_DAYS=30
 LOG_MAX_FILES=100
 # UV_PRUNE_TIMEOUT=60
-# GREEDY_EXCLUDE+=(ornek-cask)
+# GREEDY_EXCLUDE+=(example-cask)
 # MAS_SKIP_IDS+=(1569813296)
 CFG
     chmod 600 "$CONFIG_FILE"
