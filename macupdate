@@ -492,7 +492,7 @@ confirm() {
     read -r -t "$CONFIRM_TIMEOUT" -p "$msg $prompt " ans; rc=$?
     if (( rc > 128 )); then
         printf '\n' >&2
-        ans="$default"; CONFIRM_WHY="no answer within $CONFIRM_TIMEOUT s"
+        ans="$default"; CONFIRM_WHY="no answer within ${CONFIRM_TIMEOUT}s"
     else
         [[ -z "$ans" ]] && ans="$default"
         CONFIRM_WHY="answer: no"
@@ -914,7 +914,7 @@ log "Disk   : ${DISK_FREE_BEFORE} GB free"
 log "Modules: ${groups[*]}${ONLY_MODULE:+ (only: $ONLY_MODULE)}"
 [[ $REPORT_ONLY -eq 1 ]] && note "REPORT MODE — no updates will be made"
 [[ $DRY_RUN     -eq 1 ]] && note "DRY-RUN — no changes will be made"
-[[ $GREEDY      -eq 1 ]] && note "--greedy aktif (excludes: ${GREEDY_EXCLUDE[*]})"
+[[ $GREEDY      -eq 1 ]] && note "--greedy enabled (excludes: ${GREEDY_EXCLUDE[*]})"
 [[ $STALE_LOCK_CLEARED -eq 1 ]] && note "Stale run.lock cleared automatically"
 
 # sudo only in the two cases that really need it: installing system updates and
@@ -1514,7 +1514,7 @@ brew_services_check() {
     failed=$(awk 'NR>1 && $2=="error" {print $1}' <<<"$out" | paste -sd' ' -)
     running=$(awk 'NR>1 && $2=="started" {print $1}' <<<"$out" | paste -sd' ' -)
     [[ -n "$failed" ]] && warn "brew service in error state: $failed — details: brew services info <name>; if not needed: brew services stop <name>"
-    BREW_SVC_DETAIL="running: ${running:-none}${failed:+; failed: $failed}"
+    BREW_SVC_DETAIL="running: ${running:-none}${failed:+; error: $failed}"
     return 0
 }
 
@@ -1835,7 +1835,7 @@ clean_cache_paths() {
         rm -rf "${p:?}"/* 2>/dev/null || true
         total_after=$((total_after + $(disk_used_kb "$p")))
     done
-    module_updated "$(human_kb "$total_before") → $(human_kb "$total_after") (recovered: $(human_kb $((total_before - total_after))))"
+    module_updated "$(human_kb "$total_before") → $(human_kb "$total_after") (freed: $(human_kb $((total_before - total_after))))"
     return 0
 }
 
@@ -2206,7 +2206,7 @@ mod_repos() {
             cat "$tmpd/$i.log" >>"$LOG_FILE"
         fi
         if [[ "$(cat "$tmpd/$i" 2>/dev/null)" != 0 ]]; then
-            why=$(grep -m1 -E '^(fatal|error):|timed out' "$tmpd/$i.log" 2>/dev/null || tail -n 1 "$tmpd/$i.log" 2>/dev/null)
+            why=$(grep -m1 -E '^(fatal|error):|^timed out \(' "$tmpd/$i.log" 2>/dev/null || tail -n 1 "$tmpd/$i.log" 2>/dev/null)
             log "  ${RED}✗${RESET} $name: fetch failed${why:+ — $why}"
             problems+=("$name (fetch)")
             continue
