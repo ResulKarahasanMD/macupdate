@@ -3,7 +3,7 @@
 One command that updates and maintains a macOS developer machine: system updates, Mac App Store,
 Homebrew, language toolchains (Node, Python, Rust, Ruby, Go and more), editors, optional cleanup,
 and a health report. A single Bash script with a real `--dry-run`, per-module status, JSON output
-and conservative defaults. Messages and the rest of this README are in Turkish.
+and conservative defaults.
 
 ## What it does
 

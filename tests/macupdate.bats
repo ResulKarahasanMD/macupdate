@@ -90,7 +90,7 @@ json_detail() {  # json_detail FILE MODULE
 @test "--only with an unknown module exits with 64" {
     run "$SCRIPT" --only bogus --dry-run
     [ "$status" -eq 64 ]
-    [[ "$output" == *"Bilinmeyen modül"* ]]
+    [[ "$output" == *"Unknown module"* ]]
 }
 
 @test "--only without a value exits with 64" {
@@ -310,7 +310,7 @@ esac'
     SECONDS=0
     run "$SCRIPT" --maintenance --only cache
     [ "$SECONDS" -lt 15 ]
-    [[ "$output" == *"zaman aşımı"* ]]
+    [[ "$output" == *"timed out"* ]]
 }
 
 # ── Lock, log, JSON ───────────────────────────────────────────────────
@@ -372,7 +372,7 @@ import json,sys
 m=json.load(open(sys.argv[1]))["modules"]
 assert m["ruby"]["detail"].startswith("1 gem"), m["ruby"]
 assert m["node"]["detail"].startswith("1 npm"), m["node"]
-assert m["brew"]["detail"].startswith("1 paket"), m["brew"]
+assert m["brew"]["detail"].startswith("1 package"), m["brew"]
 PY
 }
 
@@ -542,7 +542,7 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
 @test "a skipped module's reason is written once" {
     run "$SCRIPT" --only docker
     [ "$status" -eq 0 ]
-    [ "$(printf '%s\n' "$output" | grep -c 'Docker prune isteğe bağlı')" -eq 1 ]
+    [ "$(printf '%s\n' "$output" | grep -c 'Docker prune is optional')" -eq 1 ]
 }
 
 @test "durations in the slowest modules list are right-aligned" {
@@ -615,7 +615,7 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
     export MACUPDATE_CONFIRM_TIMEOUT=1
     run bash -c 'sleep 3 | script -q /dev/null "$0" --only browser-cache --json' "$SCRIPT"
     [ -f "$HOME/Library/Caches/Google/Chrome/keep" ]
-    [[ "$(json_detail "$(last_json)" browser-cache)" == *"yanıt yok"* ]]
+    [[ "$(json_detail "$(last_json)" browser-cache)" == *"no answer"* ]]
 }
 
 @test "mail-downloads: without a tty the reason is not 'user cancelled'" {
@@ -623,7 +623,7 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
     mkdir -p "$md"; echo data >"$md/a.pdf"
     run bash -c '"$0" --only mail-downloads --json </dev/null' "$SCRIPT"
     [ -f "$md/a.pdf" ]
-    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"tty yok"* ]]
+    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"no tty"* ]]
 }
 
 @test "mail-downloads: when deleted, the status detail says so" {
@@ -631,7 +631,7 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
     mkdir -p "$md"; echo data >"$md/a.pdf"
     run bash -c '"$0" --only mail-downloads --yes --json </dev/null' "$SCRIPT"
     [ ! -e "$md" ]
-    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"temizlendi"* ]]
+    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"cleaned"* ]]
 }
 
 # Gems bundled with Ruby (default/bundled) come with `brew upgrade ruby`;
@@ -663,7 +663,7 @@ EOF
     grep -qx 'gem update --no-document csv' "$CALLS"
     ! grep -E '^gem update --no-document' "$CALLS" | grep -qE 'io-wait|rdoc' || false
     [ "$(json_status "$(last_json)" ruby)" = "updated" ]
-    [[ "$output" == *"Ruby ile gelen 2 gem atlandı"* ]]
+    [[ "$output" == *"Skipped 2 gems bundled with Ruby"* ]]
     grep -q 'io-wait rdoc' "$(find "$LOGDIR" -name 'macupdate-*.log' | head -1)"
 }
 
@@ -802,7 +802,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     git -C "$TEST_HOME/remotes/foo.git" branch -q -D feat
     run "$SCRIPT" --only repos --json
     [ "$status" -eq 0 ]
-    [[ "$output" == *"upstream'i silinmiş"*"clones/foo"* ]]
+    [[ "$output" == *"upstream deleted"*"clones/foo"* ]]
 }
 
 # ── v6.0.6: wrong statuses in --all output ────────────────────────────
@@ -812,7 +812,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     run "$SCRIPT" --only aws --json
     [ "$status" -eq 2 ]
     [[ "$output" == *"Rosetta"* ]]
-    [[ "$output" != *"brew upgrade ile yapıldı"* ]]
+    [[ "$output" != *"done with brew upgrade"* ]]
     [ "$(json_status "$(last_json)" aws)" = "partial" ]
 }
 
@@ -820,8 +820,8 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     stub aws 'echo "aws-cli/2.31.0 Python/3.13 Darwin/27 exe/x86_64"'
     run "$SCRIPT" --only aws --json
     [ "$status" -eq 0 ]
-    [[ "$output" != *"brew upgrade ile yapıldı"* ]]
-    [[ "$(json_detail "$(last_json)" aws)" == *"brew dışı"* ]]
+    [[ "$output" != *"done with brew upgrade"* ]]
+    [[ "$(json_detail "$(last_json)" aws)" == *"non-brew"* ]]
 }
 
 @test "mise: a self-update failure is reported as partial" {
@@ -857,7 +857,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     export MACUPDATE_UV_PRUNE_TIMEOUT=3
     run "$SCRIPT" --maintenance --only cache
     ! grep -q '^uv cache prune' "$CALLS" || false
-    [[ "$output" == *"uv süreci çalışıyor"* ]]
+    [[ "$output" == *"uv is running"* ]]
 }
 
 @test "omz: an update is summarized as '+N commit', banner and git output are not printed" {
