@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
-# tests/macupdate.bats — macupdate davranış testleri
+# tests/macupdate.bats — macupdate behavior tests
 #
-# Çalıştır:  bats tests/macupdate.bats
+# Run:  bats tests/macupdate.bats
 #
-# Her test izole bir HOME ve yalnız stub'lardan oluşan bir PATH kullanır
-# (STUB_DIR:/usr/bin:/bin:/usr/sbin:/sbin). sudo ve softwareupdate her zaman
-# stub'lanır; gerçek sisteme dokunulmaz. Stub'lar çağrıldıkları argümanları
-# $CALLS dosyasına yazar.
+# Each test uses an isolated HOME and a PATH made up only of stubs
+# (STUB_DIR:/usr/bin:/bin:/usr/sbin:/sbin). sudo and softwareupdate are always
+# stubbed; the real system is never touched. Stubs write the arguments they
+# were called with to the $CALLS file.
 
 setup() {
     SCRIPT="$BATS_TEST_DIRNAME/../${MACUPDATE_SCRIPT:-macupdate}"
@@ -29,7 +29,7 @@ teardown() {
     rm -rf "$TEST_HOME" "$STUB_DIR" 2>/dev/null || true
 }
 
-# stub NAME [BODY] — PATH'e çağrıyı kaydeden sahte komut koyar
+# stub NAME [BODY] — puts a fake command on PATH that records the call
 stub() {
     local name="$1" body="${2:-exit 0}"
     {
@@ -40,7 +40,7 @@ stub() {
     chmod +x "$STUB_DIR/$name"
 }
 
-# Ortam değişkenleriyle yönlendirilen brew stub'ı
+# brew stub driven by environment variables
 stub_brew() {
     stub brew '
 case "$1" in
@@ -66,7 +66,7 @@ json_detail() {  # json_detail FILE MODULE
     /usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["modules"][sys.argv[2]]["detail"])' "$1" "$2"
 }
 
-# ── Argümanlar ve çıkış kodları ───────────────────────────────────────
+# ── Arguments and exit codes ──────────────────────────────────────────
 
 @test "--version 6.x yazar" {
     run "$SCRIPT" --version
@@ -137,7 +137,7 @@ json_detail() {  # json_detail FILE MODULE
     stub bun
     run "$SCRIPT" --dry-run
     [ "$status" -eq 0 ]
-    # salt-okunur sorgular (ör. brew autoremove --dry-run) serbest
+    # read-only queries (e.g. brew autoremove --dry-run) are allowed
     ! grep -v -- '--dry-run' "$CALLS" | grep -qE '^(pipx upgrade-all|rustup update|rustup self|cargo install-update -a|uv tool upgrade|uv cache|npm update|npm cache|brew (update|upgrade|cleanup|autoremove)|mas upgrade|poetry self|bun upgrade)'
 }
 
@@ -159,7 +159,7 @@ json_detail() {  # json_detail FILE MODULE
     [ "$(json_status "$(last_json)" brew)" = "available" ]
 }
 
-# ── Durum doğruluğu ───────────────────────────────────────────────────
+# ── Status accuracy ───────────────────────────────────────────────────
 
 @test "MAS_SKIP_IDS ile atlanan uygulama 'kaldı' sayılmaz" {
     mkdir -p "$HOME/.config/macupdate"
@@ -259,7 +259,7 @@ esac'
     ! grep -q '^pnpm update' "$CALLS"
 }
 
-# ── Güvenli varsayılanlar ─────────────────────────────────────────────
+# ── Safe defaults ─────────────────────────────────────────────────────
 
 @test "varsayılan çalıştırma cache temizlemez, conda'ya dokunmaz" {
     stub npm 'case "$1" in outdated) echo "{}";; esac'
@@ -304,7 +304,7 @@ esac'
 }
 
 @test "--maintenance uv cache prune zaman aşımına uğrar, takılmaz" {
-    stub pgrep 'exit 1'   # gerçek makinedeki uv süreçlerinden yalıt
+    stub pgrep 'exit 1'   # isolate from uv processes on the real machine
     stub uv 'case "$1 $2" in "cache prune") exec sleep 30;; esac'
     export MACUPDATE_UV_PRUNE_TIMEOUT=2
     SECONDS=0
@@ -313,7 +313,7 @@ esac'
     [[ "$output" == *"zaman aşımı"* ]]
 }
 
-# ── Kilit, log, JSON ──────────────────────────────────────────────────
+# ── Lock, log, JSON ───────────────────────────────────────────────────
 
 @test "kilit doluyken 75 ile çıkar ve boş log bırakmaz" {
     mkdir -p "$LOGDIR/run.lock"
@@ -344,7 +344,7 @@ esac'
     printf '%s' "$output" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["modules"]["fzf"]["status"]'
 }
 
-# ── Rapor modu ────────────────────────────────────────────────────────
+# ── Report mode ───────────────────────────────────────────────────────
 
 @test "--report hiçbir değiştiren komutu çalıştırmaz ve sayımı stdout'tan yapar" {
     stub_brew
@@ -445,9 +445,9 @@ esac'
 
 # ── v6.0.2 ────────────────────────────────────────────────────────────
 
-# volta, `npm update -g`'yi her pakete `npm update --global <ad>` olarak
-# uygular ve sürüm aynı olsa da paketi yeniden kurar (REPLACE); allowScripts
-# uyarıları her koşuda yeniden çıkar. Güncel paket hiç kurulmamalı.
+# Volta applies `npm update -g` to every package as `npm update --global <name>`
+# and reinstalls the package even when the version is the same (REPLACE); allowScripts
+# warnings come back on every run. An up-to-date package must never be installed.
 @test "node: volta paketleri güncelse npm update -g çağrılmaz" {
     stub volta 'case "$1" in list) echo "package openclaw@2026.9.7 / openclaw / node@24 npm@built-in (default)";; esac'
     stub npm 'case "$1" in
@@ -574,8 +574,8 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
 
 # ── v6.0.3 ────────────────────────────────────────────────────────────
 
-# CodingAssistant/codex, Xcode'daki Codex ajanının ayar/oturum dizinidir;
-# Agents/* indirilmiş ajanlardır. Cache değiller (2026-10-02'de silinmişti).
+# CodingAssistant/codex is the settings/session directory of the Codex agent in Xcode;
+# Agents/* are downloaded agents. They are not caches (they had been deleted on 2026-10-02).
 @test "app-cache Xcode CodingAssistant dizinlerine dokunmaz" {
     local ca="$HOME/Library/Developer/Xcode/CodingAssistant"
     mkdir -p "$ca/Agents/claude" "$ca/Agents/codex" "$ca/codex" "$HOME/Library/Caches/JetBrains"
@@ -634,9 +634,9 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
     [[ "$(json_detail "$(last_json)" mail-downloads)" == *"temizlendi"* ]]
 }
 
-# Ruby ile gelen (varsayılan/bundled) gem'ler `brew upgrade ruby` ile gelir;
-# gem update'e verilince io-wait 1.0.0 / rdoc 8.1.0 karışımı oluşmuştu.
-ruby_fixture() {  # ruby_fixture "<outdated önce>" "<outdated sonra>" "<Ruby ile gelenler>"
+# Gems bundled with Ruby (default/bundled) come with `brew upgrade ruby`;
+# passing them to gem update had produced an io-wait 1.0.0 / rdoc 8.1.0 mix.
+ruby_fixture() {  # ruby_fixture "<outdated before>" "<outdated after>" "<bundled with Ruby>"
     stub_brew
     mkdir -p "$TEST_HOME/rubyprefix/bin" "$TEST_HOME/gems"
     export BREW_RUBY_PREFIX="$TEST_HOME/rubyprefix"
@@ -676,10 +676,10 @@ EOF
     [ "$(json_status "$(last_json)" ruby)" = "current" ]
 }
 
-# ── --repos (gerçek git depolarıyla) ──────────────────────────────────
+# ── --repos (with real git repositories) ──────────────────────────────
 
-# git_clone_fixture KOVA AD — $TEST_HOME/remotes/AD.git (bare) ve onun
-# $HOME/projects/KOVA/AD klonu; ilk commit'te izlenen "file" var.
+# git_clone_fixture BUCKET NAME — $TEST_HOME/remotes/NAME.git (bare) and its
+# $HOME/projects/BUCKET/NAME clone; the first commit has a tracked "file".
 git_clone_fixture() {
     local b="$1" n="$2" seed="$TEST_HOME/seed-$1-$2"
     git init -q -b main "$seed"
@@ -690,7 +690,7 @@ git_clone_fixture() {
     git clone -q --bare "$seed" "$TEST_HOME/remotes/$n.git"
     git clone -q "$TEST_HOME/remotes/$n.git" "$HOME/projects/$b/$n"
 }
-remote_commit() {  # remote_commit AD — uzak depoya yeni commit gönder
+remote_commit() {  # remote_commit NAME — push a new commit to the remote repository
     local w="$TEST_HOME/work-$1"
     [[ -d "$w" ]] || git clone -q "$TEST_HOME/remotes/$1.git" "$w"
     echo "$RANDOM" >>"$w/file"
@@ -790,8 +790,8 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     printf '%s\n' "$output" | grep -qE '^  private \(1\): baz$'
 }
 
-# PR birleşip uzak dal silinince fetch --prune upstream'i kaldırır; depo
-# sessizce "güncel" sayılmamalı.
+# When a PR is merged and the remote branch is deleted, fetch --prune removes the upstream;
+# the repository must not silently count as "up to date".
 @test "repos: upstream'i silinmiş dal bildirilir" {
     git_clone_fixture clones foo
     local w="$TEST_HOME/work-foo"
@@ -805,7 +805,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [[ "$output" == *"upstream'i silinmiş"*"clones/foo"* ]]
 }
 
-# ── v6.0.6: --all çıktısındaki yanlış durumlar ────────────────────────
+# ── v6.0.6: wrong statuses in --all output ────────────────────────────
 
 @test "aws: çalışmayan ikili kısmi + uyarı, 'brew ile yapıldı' denmez" {
     stub aws 'echo "/usr/local/bin/aws: Bad CPU type in executable" >&2; exit 126'
@@ -889,9 +889,9 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     ! grep -q $'\033' "$(find "$LOGDIR" -name 'macupdate-*.log' | head -1)"
 }
 
-# ── v6.0.7: dry-run günlük döndürmez ─────────────────────────────
+# ── v6.0.7: dry-run does not rotate logs ─────────────────────────
 
-# LOG_MAX_DAYS'ten eski bir günlük ve JSON'unu LOGDIR'e koyar
+# Puts a log older than LOG_MAX_DAYS and its JSON into LOGDIR
 old_log_fixture() {
     mkdir -p "$LOGDIR"
     echo eski >"$LOGDIR/macupdate-20200101-000000.log"
