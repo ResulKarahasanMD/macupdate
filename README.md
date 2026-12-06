@@ -67,6 +67,9 @@ Settings live in `~/.config/macupdate/config.sh` (`macupdate --init-config` writ
 - `GREEDY_EXCLUDE`: casks that are not updated even with `--greedy`. Empty by default; to add your own list, write
   a line such as `GREEDY_EXCLUDE+=(zoom slack)`.
 - `MAS_SKIP_IDS`: Mac App Store app IDs to skip, for example `MAS_SKIP_IDS+=(1569813296)`.
+- `BREW_NPM_GLOBALS`: when another manager's npm (Volta, nvm, fnm, asdf, mise) comes first on `PATH`, the `node`
+  module also updates the global packages of Homebrew's `node` formula, using Homebrew's own npm and node. npm and
+  corepack are left to `brew upgrade node`. On by default; `BREW_NPM_GLOBALS=0` turns it off.
 - `REPOS_DIR` and `REPOS_BUCKETS`: which repositories `--repos` looks at. The default is the author's directory layout:
   the direct child repositories of the `public`, `private` and `clones` directories under `~/projects`. If the root has no
   subdirectories with these names, the root's direct child repositories are used; the root can also be given with `--repos <path>`.
