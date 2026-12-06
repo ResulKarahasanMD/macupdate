@@ -44,7 +44,7 @@ stub() {
 stub_brew() {
     stub brew '
 case "$1" in
-  --prefix) echo "${BREW_RUBY_PREFIX:-/nonexistent}" ;;
+  --prefix) if [[ "${2:-}" == node ]]; then echo "${BREW_NODE_PREFIX:-/nonexistent}"; else echo "${BREW_RUBY_PREFIX:-/nonexistent}"; fi ;;
   outdated) if [[ "$*" == *--cask* ]]; then printf "%b" "${BREW_OUTDATED_CASK:-}";
             elif [[ -f "${BREW_STATE:-/nonexistent}" ]]; then printf "%b" "${BREW_OUTDATED_AFTER:-}";
             else printf "%b" "${BREW_OUTDATED_FORMULA:-}"; fi ;;
@@ -915,4 +915,99 @@ old_log_fixture() {
     [ "$status" -eq 0 ]
     [ ! -e "$LOGDIR/macupdate-20200101-000000.log" ]
     [ ! -e "$LOGDIR/macupdate-20200101-000000.json" ]
+}
+
+# ── v6.1.0: Homebrew node's own global npm packages ─────────────────
+
+# brew_node_fixture — a fake Homebrew node prefix with its own npm and node. Its npm
+# records calls as "brew-npm …" plus the node that `env node` resolves to, and
+# reports left-pad (and the formula's bundled npm/corepack) as outdated until
+# `update` runs. BREW_NPM_AFTER sets what is still outdated after the update.
+brew_node_fixture() {
+    BREW_NODE_PREFIX="$TEST_HOME/brewnode"
+    export BREW_NODE_PREFIX
+    mkdir -p "$BREW_NODE_PREFIX/bin"
+    printf '#!/bin/bash\nexit 0\n' >"$BREW_NODE_PREFIX/bin/node"
+    cat >"$BREW_NODE_PREFIX/bin/npm" <<STUB
+#!/bin/bash
+echo "brew-npm \$*" >> "$CALLS"
+echo "brew-npm-node \$(command -v node)" >> "$CALLS"
+case "\$1" in
+  outdated) if [ -f "\$HOME/.brew_npm_state" ]; then echo "\${BREW_NPM_AFTER:-{\}}";
+            else echo '{"left-pad": {}, "npm": {}, "corepack": {}}'; fi;;
+  update)   touch "\$HOME/.brew_npm_state";;
+esac
+exit 0
+STUB
+    chmod +x "$BREW_NODE_PREFIX/bin/node" "$BREW_NODE_PREFIX/bin/npm"
+    stub_brew
+}
+
+@test "node: Homebrew node's global packages are updated with its own npm and node" {
+    brew_node_fixture
+    stub volta
+    stub npm 'case "$1" in outdated) echo "{}";; esac'
+    run "$SCRIPT" --only node --json
+    [ "$status" -eq 0 ]
+    grep -qx 'brew-npm update -g left-pad' "$CALLS"
+    grep -qx "brew-npm-node $BREW_NODE_PREFIX/bin/node" "$CALLS"
+    ! grep -q '^npm update' "$CALLS" || false
+    [ "$(json_status "$(last_json)" node)" = "updated" ]
+}
+
+@test "node: Homebrew node's bundled npm and corepack are not updated or counted" {
+    brew_node_fixture
+    stub npm 'case "$1" in outdated) echo "{}";; esac'
+    run "$SCRIPT" --only node --json
+    [ "$status" -eq 0 ]
+    ! grep -qE '^brew-npm update .*(npm|corepack)' "$CALLS" || false
+    [[ "$(json_detail "$(last_json)" node)" == "1 global package updated" ]]
+}
+
+@test "node: a Homebrew node package still outdated after the update is partial" {
+    brew_node_fixture
+    export BREW_NPM_AFTER='{"left-pad": {}}'
+    stub npm 'case "$1" in outdated) echo "{}";; esac'
+    run "$SCRIPT" --only node --json
+    [ "$status" -eq 2 ]
+    [[ "$(json_detail "$(last_json)" node)" == *"still outdated (Homebrew node): left-pad"* ]]
+}
+
+@test "node --dry-run: Homebrew node packages are counted, brew npm update does not run" {
+    brew_node_fixture
+    stub npm 'case "$1" in outdated) echo "{}";; esac'
+    run "$SCRIPT" --dry-run --only node --json
+    [ "$status" -eq 0 ]
+    grep -q '^brew-npm outdated' "$CALLS"
+    ! grep -q '^brew-npm update' "$CALLS" || false
+    [ "$(json_status "$(last_json)" node)" = "available" ]
+    [[ "$output" == *"brew_npm update -g left-pad"* ]]
+}
+
+@test "node --report: Homebrew node packages are counted" {
+    brew_node_fixture
+    stub npm 'case "$1" in outdated) [[ "$*" == *--json* ]] && echo "{}";; esac'
+    run "$SCRIPT" --report --only node --json
+    [ "$status" -eq 0 ]
+    ! grep -q '^brew-npm update' "$CALLS" || false
+    [[ "$(json_detail "$(last_json)" node)" == "1 npm global update" ]]
+}
+
+@test "node: BREW_NPM_GLOBALS=0 leaves Homebrew node's packages alone" {
+    brew_node_fixture
+    stub npm 'case "$1" in outdated) echo "{}";; esac'
+    mkdir -p "$HOME/.config/macupdate"
+    echo 'BREW_NPM_GLOBALS=0' >"$HOME/.config/macupdate/config.sh"
+    run "$SCRIPT" --only node --json
+    [ "$status" -eq 0 ]
+    ! grep -q '^brew-npm' "$CALLS" || false
+}
+
+@test "node: Homebrew's npm is not run twice when it is the npm on PATH" {
+    brew_node_fixture
+    ln -s "$BREW_NODE_PREFIX/bin/npm" "$STUB_DIR/npm"
+    run "$SCRIPT" --only node --json
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^brew-npm update' "$CALLS")" -eq 1 ]
+    ! grep -q '^brew-npm update -g left-pad' "$CALLS" || false
 }

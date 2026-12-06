@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # macupdate — macOS update, maintenance and health tool
-# v6.0.7 — real dry-run, noise-free statuses, module registry, safe defaults
+# v6.1.0 — real dry-run, noise-free statuses, module registry, safe defaults
 #
 # Basic usage:
 #   macupdate                         # Safe core updates
@@ -63,6 +63,13 @@
 #   • Statuses follow the real outcome: counts are taken from stdout only,
 #     and a brew doctor warning or pinned formulae do not count as "partial".
 #   • run.lock is validated by PID, process command, host and a unique token.
+#
+# v6.1.0 changes:
+#   • node: Homebrew's node keeps its own global npm packages (under its own prefix).
+#     When another manager's npm (Volta, nvm, fnm, asdf, mise) comes first on PATH,
+#     `npm update -g` never reached them. They are now updated with Homebrew's own
+#     npm and node; npm and corepack stay with `brew upgrade node`. --report and
+#     --dry-run count them. Turn it off with BREW_NPM_GLOBALS=0 in config.sh.
 #
 # v6.0.7 changes:
 #   • GREEDY_EXCLUDE defaults to empty. Earlier versions shipped the author's own cask
@@ -164,7 +171,7 @@ if [[ -z "${BASH_VERSINFO:-}" ]] || (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0]
     exit 1
 fi
 
-VERSION="6.0.7"
+VERSION="6.1.0"
 EX_PARTIAL=2
 EX_USAGE=64
 EX_UNAVAILABLE=69
@@ -228,6 +235,10 @@ HEALTH_SCORE=100
 # Casks that are not updated even with --greedy. Empty by default; for your own list,
 # put this in config.sh:  GREEDY_EXCLUDE+=(cask-name another-cask)
 GREEDY_EXCLUDE=()
+
+# node: also update the global packages of Homebrew's node when another npm (Volta, nvm,
+# …) comes first on PATH. 0 turns it off.
+BREW_NPM_GLOBALS=1
 
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export MAS_NO_AUTO_INDEX=1
@@ -775,6 +786,7 @@ NOTIFY=0
 LOG_MAX_DAYS=30
 LOG_MAX_FILES=100
 # UV_PRUNE_TIMEOUT=60
+# BREW_NPM_GLOBALS=0   # do not update Homebrew node's global npm packages
 # GREEDY_EXCLUDE+=(example-cask)
 # MAS_SKIP_IDS+=(1569813296)
 CFG
@@ -1154,11 +1166,46 @@ volta_pending_text() {
     awk -F'\t' 'NF {printf "%s%s %s → %s", (n++ ? ", " : ""), $1, $2, $3}' <<<"${1:-}"
 }
 
+# Homebrew's node formula keeps global packages under its own prefix. When the npm on
+# PATH belongs to another manager (Volta, nvm, fnm, asdf, mise), `npm update -g` never
+# reaches them. brew_npm_detect sets BREW_NPM_BIN to the formula's bin directory only
+# in that case; when Homebrew's npm is the one on PATH, the normal npm step covers it.
+BREW_NPM_BIN=""
+brew_npm_detect() {
+    BREW_NPM_BIN=""
+    [[ "${BREW_NPM_GLOBALS:-1}" == 1 ]] || return 1
+    have brew || return 1
+    local prefix active
+    prefix=$(brew --prefix node 2>/dev/null) || return 1
+    [[ -n "$prefix" && -x "$prefix/bin/npm" && -x "$prefix/bin/node" ]] || return 1
+    active=$(command -v npm 2>/dev/null || true)
+    if [[ -n "$active" && "$(resolve_path "$active")" == "$(resolve_path "$prefix/bin/npm")" ]]; then
+        return 1
+    fi
+    BREW_NPM_BIN="$prefix/bin"
+}
+
+# Homebrew's npm, run with Homebrew's node (npm's `#!/usr/bin/env node` would otherwise
+# pick up the other manager's node first on PATH).
+brew_npm() { PATH="$BREW_NPM_BIN:$PATH" "$BREW_NPM_BIN/npm" "$@"; }
+
+# `npm outdated -g --json` of Homebrew's npm → package names. npm and corepack ship
+# with the node formula and are updated by `brew upgrade node`; they are not counted.
+brew_npm_outdated_names() {
+    json_keys "${1:-}" | grep -vxE 'npm|corepack' || true
+}
+
+# npm output → packages whose install scripts allowScripts blocked ("name@version", one per line)
+npm_blocked_pkgs() {
+    sed -nE 's/^npm warn (allow-scripts|install-scripts)[[:space:]]+([^[:space:]]+@[^[:space:]]+) \(.*/\2/p' <<<"${1:-}"
+}
+
 mod_node() {
     local did=0 changed=0 rc out skip_npm=0 vname
     local npm_before npm_after names_before names_after="" before_n=0 after_n=0 blocked_pkgs=""
     local volta_before="" volta_after="" volta_changed="" volta_todo="" volta_n=0
-    local -a reasons=() npm_cmd=(npm update -g) failed_cmds=()
+    local bnpm_before bnpm_after bnames_before="" bnames_after="" bbefore_n=0 bafter_n=0 bname
+    local -a reasons=() npm_cmd=(npm update -g) bnpm_cmd=(brew_npm update -g) failed_cmds=()
     if have npm; then
         did=1
         capture_stdout npm_before npm outdated -g --json || true
@@ -1185,7 +1232,7 @@ mod_node() {
             if (( QUIET == 0 )); then
                 grep -E '^(added|removed|changed|npm warn (install-scripts|allow-scripts)|npm ERR!)' <<<"$out" | tail -30 || true
             fi
-            blocked_pkgs=$(sed -nE 's/^npm warn (allow-scripts|install-scripts)[[:space:]]+([^[:space:]]+@[^[:space:]]+) \(.*/\2/p' <<<"$out" | sort -u | paste -sd' ' -)
+            blocked_pkgs=$(npm_blocked_pkgs "$out")
             (( rc != 0 )) && { warn "npm update -g partially failed (rc=$rc)"; failed_cmds+=("npm update -g"); }
             capture_stdout npm_after npm outdated -g --json || true
             names_after=$(npm_outdated_names "$npm_after")
@@ -1205,6 +1252,32 @@ mod_node() {
             fi
         fi
     fi
+    if brew_npm_detect; then
+        did=1
+        capture_stdout bnpm_before brew_npm outdated -g --json || true
+        bnames_before=$(brew_npm_outdated_names "$bnpm_before")
+        bbefore_n=$(line_count "$bnames_before")
+        bnames_after="$bnames_before"; bafter_n=$bbefore_n
+        if (( bbefore_n == 0 )); then
+            note "Homebrew node ($BREW_NPM_BIN/npm): global packages up to date"
+        else
+            note "Homebrew node ($BREW_NPM_BIN/npm): $(plural "$bbefore_n" "outdated global package"): $(paste -sd' ' - <<<"$bnames_before")"
+            while IFS= read -r bname; do [[ -n "$bname" ]] && bnpm_cmd+=("$bname"); done <<<"$bnames_before"
+            run_capture out "${bnpm_cmd[@]}"; rc=$?
+            if (( DRY_RUN == 0 )); then
+                if (( QUIET == 0 )); then
+                    grep -E '^(added|removed|changed|npm warn (install-scripts|allow-scripts)|npm ERR!)' <<<"$out" | tail -30 || true
+                fi
+                blocked_pkgs=$(printf '%s\n%s\n' "$(tr ' ' '\n' <<<"$blocked_pkgs")" "$(npm_blocked_pkgs "$out")")
+                (( rc != 0 )) && { warn "npm update -g (Homebrew node) partially failed (rc=$rc)"; failed_cmds+=("npm update -g (Homebrew node)"); }
+                capture_stdout bnpm_after brew_npm outdated -g --json || true
+                bnames_after=$(brew_npm_outdated_names "$bnpm_after")
+                bafter_n=$(line_count "$bnames_after")
+                (( bbefore_n > bafter_n )) && changed=$((changed + bbefore_n - bafter_n))
+            fi
+        fi
+    fi
+    blocked_pkgs=$(awk 'NF' <<<"$(tr ' ' '\n' <<<"$blocked_pkgs")" | sort -u | paste -sd' ' -)
     if have pnpm; then
         did=1
         local pnpm_ls
@@ -1237,7 +1310,7 @@ mod_node() {
     (( did == 0 )) && { skip_module "no node package manager"; return 99; }
 
     if (( DRY_RUN == 1 )); then
-        if (( before_n + volta_n > 0 )); then module_available "$(plural "$((before_n + volta_n))" "npm global package") would be updated"
+        if (( before_n + volta_n + bbefore_n > 0 )); then module_available "$(plural "$((before_n + volta_n + bbefore_n))" "npm global package") would be updated"
         else module_planned "npm/pnpm/bun commands shown"; fi
         return 0
     fi
@@ -1247,6 +1320,7 @@ mod_node() {
         reasons+=("scripts blocked: $blocked_pkgs")
     fi
     (( after_n > 0 )) && reasons+=("still outdated: $(paste -sd' ' - <<<"$names_after")")
+    (( bafter_n > 0 )) && reasons+=("still outdated (Homebrew node): $(paste -sd' ' - <<<"$bnames_after")")
     (( ${#failed_cmds[@]} > 0 )) && reasons+=("failed: $(join_list "${failed_cmds[@]}")")
 
     if (( ${#reasons[@]} > 0 )); then
@@ -2439,6 +2513,12 @@ mod_node_report() {
                 log "  up to date"
             fi
         fi
+    fi
+    if brew_npm_detect; then
+        capture_logged out brew_npm outdated -g || true
+        log "Homebrew node npm global outdated ($BREW_NPM_BIN/npm):"; [[ -n "$out" ]] && log "$out" || log "  none"
+        capture_stdout out brew_npm outdated -g --json || true
+        count=$((count + $(line_count "$(brew_npm_outdated_names "$out")"))); did=1
     fi
     if have pnpm; then capture_logged out pnpm outdated -g || true; log "pnpm global outdated:"; [[ -n "$out" ]] && log "$out" || log "  none"; did=1; fi
     (( did == 0 )) && { module_skipped "no Node package manager"; return 99; }
