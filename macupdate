@@ -2086,24 +2086,30 @@ mod_audit_broken_casks() {
 
 mod_audit_duplicates() {
     info "Duplicate / broken app files"
+    # Names Finder gives a duplicated app ("Duplicate"/⌘D), in the English and Turkish
+    # macOS languages, and the " 2"/" 3" suffix of a name clash on download or copy.
     local -a patterns=(
-        "*.app arması"         # Turkish "armor" suffix
-        "*.app arması 2"
-        "*.app arması 3"
-        "* 2.app"              # Finder duplicate
+        "* copy.app"            # English: "App copy.app", "App copy 2.app"
+        "* copy [0-9]*.app"
+        "* kopyası.app"         # Turkish: "App kopyası.app", "App kopyası 2.app"
+        "* kopyası [0-9]*.app"
+        "* 2.app"               # name clash
         "* 3.app"
-        "* copy.app"
-        "* copy 2.app"
     )
 
-    local found=0
+    # A single find, so a name that matches several patterns ("App copy 2.app" also
+    # matches "* 2.app") is listed and counted once.
+    local -a name_args=()
+    local pattern app size found=0
     for pattern in "${patterns[@]}"; do
-        while IFS= read -r -d '' app; do
-            local size; size=$(du -sh "$app" 2>/dev/null | awk '{print $1}')
-            log "  ${YELLOW}●${RESET} $app (${size:-?})"
-            ((found++))
-        done < <(find /Applications "$HOME/Applications" -maxdepth 2 -name "$pattern" -print0 2>/dev/null)
+        (( ${#name_args[@]} > 0 )) && name_args+=(-o)
+        name_args+=(-name "$pattern")
     done
+    while IFS= read -r -d '' app; do
+        size=$(du -sh "$app" 2>/dev/null | awk '{print $1}')
+        log "  ${YELLOW}●${RESET} $app (${size:-?})"
+        ((found++))
+    done < <(find /Applications "$HOME/Applications" -maxdepth 2 \( "${name_args[@]}" \) -print0 2>/dev/null)
 
     if (( found > 0 )); then
         warn "$(plural "$found" "duplicate/broken file") found (wasting disk space)"

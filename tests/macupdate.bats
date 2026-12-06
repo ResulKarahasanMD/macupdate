@@ -1011,3 +1011,19 @@ STUB
     [ "$(grep -c '^brew-npm update' "$CALLS")" -eq 1 ]
     ! grep -q '^brew-npm update -g left-pad' "$CALLS" || false
 }
+
+# ── audit-duplicates: Finder duplicate names ────────────────────────
+
+@test "audit-duplicates: English and Turkish Finder duplicates are found, each once" {
+    local a="$HOME/Applications"
+    mkdir -p "$a/Foo kopyası.app" "$a/Foo kopyası 2.app" "$a/Bar copy.app" \
+             "$a/Bar copy 2.app" "$a/Qux 2.app" "$a/Baz.app" "$a/Baz.app arması"
+    run "$SCRIPT" --only audit-duplicates
+    [ "$status" -eq 0 ]
+    for name in "Foo kopyası.app" "Foo kopyası 2.app" "Bar copy.app" "Bar copy 2.app" "Qux 2.app"; do
+        [ "$(grep -cF "$a/$name (" <<<"$output")" -eq 1 ]
+    done
+    [[ "$output" != *"$a/Baz.app ("* ]]
+    [[ "$output" != *"arması"* ]]
+}
+
