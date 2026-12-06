@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
-# tests/macupdate.bats — macupdate davranış testleri
+# tests/macupdate.bats — macupdate behavior tests
 #
-# Çalıştır:  bats tests/macupdate.bats
+# Run:  bats tests/macupdate.bats
 #
-# Her test izole bir HOME ve yalnız stub'lardan oluşan bir PATH kullanır
-# (STUB_DIR:/usr/bin:/bin:/usr/sbin:/sbin). sudo ve softwareupdate her zaman
-# stub'lanır; gerçek sisteme dokunulmaz. Stub'lar çağrıldıkları argümanları
-# $CALLS dosyasına yazar.
+# Each test uses an isolated HOME and a PATH made up only of stubs
+# (STUB_DIR:/usr/bin:/bin:/usr/sbin:/sbin). sudo and softwareupdate are always
+# stubbed; the real system is never touched. Stubs write the arguments they
+# were called with to the $CALLS file.
 
 setup() {
     SCRIPT="$BATS_TEST_DIRNAME/../${MACUPDATE_SCRIPT:-macupdate}"
@@ -29,7 +29,7 @@ teardown() {
     rm -rf "$TEST_HOME" "$STUB_DIR" 2>/dev/null || true
 }
 
-# stub NAME [BODY] — PATH'e çağrıyı kaydeden sahte komut koyar
+# stub NAME [BODY] — puts a fake command on PATH that records the call
 stub() {
     local name="$1" body="${2:-exit 0}"
     {
@@ -40,7 +40,7 @@ stub() {
     chmod +x "$STUB_DIR/$name"
 }
 
-# Ortam değişkenleriyle yönlendirilen brew stub'ı
+# brew stub driven by environment variables
 stub_brew() {
     stub brew '
 case "$1" in
@@ -66,39 +66,39 @@ json_detail() {  # json_detail FILE MODULE
     /usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["modules"][sys.argv[2]]["detail"])' "$1" "$2"
 }
 
-# ── Argümanlar ve çıkış kodları ───────────────────────────────────────
+# ── Arguments and exit codes ──────────────────────────────────────────
 
-@test "--version 6.x yazar" {
+@test "--version prints 6.x" {
     run "$SCRIPT" --version
     [ "$status" -eq 0 ]
     [[ "$output" == "macupdate 6."* ]]
 }
 
-@test "--help çıkış kodlarını belgeler" {
+@test "--help documents the exit codes" {
     run "$SCRIPT" --help
     [ "$status" -eq 0 ]
     [[ "$output" == *"64"* ]]
     [[ "$output" == *"75"* ]]
 }
 
-@test "bilinmeyen parametre 64 ile çıkar ve log yazmaz" {
+@test "unknown parameter exits with 64 and writes no log" {
     run "$SCRIPT" --bogus
     [ "$status" -eq 64 ]
     [ "$(log_count)" -eq 0 ]
 }
 
-@test "--only bilinmeyen modül 64 ile çıkar" {
+@test "--only with an unknown module exits with 64" {
     run "$SCRIPT" --only bogus --dry-run
     [ "$status" -eq 64 ]
-    [[ "$output" == *"Bilinmeyen modül"* ]]
+    [[ "$output" == *"Unknown module"* ]]
 }
 
-@test "--only değersiz 64 ile çıkar" {
+@test "--only without a value exits with 64" {
     run "$SCRIPT" --only
     [ "$status" -eq 64 ]
 }
 
-@test "--list-modules çekirdek ve genişletilmiş modülleri listeler" {
+@test "--list-modules lists core and extended modules" {
     run "$SCRIPT" --list-modules
     [ "$status" -eq 0 ]
     [[ "$output" == *"brew"* ]]
@@ -106,14 +106,14 @@ json_detail() {  # json_detail FILE MODULE
     [[ "$output" == *"browser-cache"* ]]
 }
 
-@test "--only genişletilmiş modülü grup bayrağı olmadan çalıştırır" {
+@test "--only runs an extended module without the group flag" {
     stub deno
     run "$SCRIPT" --only deno
     [ "$status" -eq 0 ]
     grep -q '^deno upgrade' "$CALLS"
 }
 
-@test "--only virgüllü liste kabul eder" {
+@test "--only accepts a comma-separated list" {
     stub deno
     stub mise
     run "$SCRIPT" --only deno,mise
@@ -124,7 +124,7 @@ json_detail() {  # json_detail FILE MODULE
 
 # ── Dry-run ───────────────────────────────────────────────────────────
 
-@test "--dry-run değiştiren hiçbir komutu çalıştırmaz" {
+@test "--dry-run runs no command that changes anything" {
     stub_brew
     export BREW_OUTDATED_FORMULA='wget\n'
     stub mas 'case "$1" in outdated) echo "123 AppA (1.0 -> 1.1)";; esac'
@@ -137,11 +137,11 @@ json_detail() {  # json_detail FILE MODULE
     stub bun
     run "$SCRIPT" --dry-run
     [ "$status" -eq 0 ]
-    # salt-okunur sorgular (ör. brew autoremove --dry-run) serbest
+    # read-only queries (e.g. brew autoremove --dry-run) are allowed
     ! grep -v -- '--dry-run' "$CALLS" | grep -qE '^(pipx upgrade-all|rustup update|rustup self|cargo install-update -a|uv tool upgrade|uv cache|npm update|npm cache|brew (update|upgrade|cleanup|autoremove)|mas upgrade|poetry self|bun upgrade)'
 }
 
-@test "--dry-run python ve rust'ı 'güncel' değil 'planlandı' raporlar" {
+@test "--dry-run reports python and rust as 'planned', not 'current'" {
     stub pipx
     stub rustup
     run "$SCRIPT" --dry-run --json --skip-system
@@ -151,7 +151,7 @@ json_detail() {  # json_detail FILE MODULE
     [ "$(json_status "$j" rust)" = "planned" ]
 }
 
-@test "--dry-run brew'de bekleyen paketi 'mevcut' raporlar, kısmi değil" {
+@test "--dry-run reports a pending brew package as 'available', not partial" {
     stub_brew
     export BREW_OUTDATED_FORMULA='wget\n'
     run "$SCRIPT" --dry-run --json --only brew
@@ -159,9 +159,9 @@ json_detail() {  # json_detail FILE MODULE
     [ "$(json_status "$(last_json)" brew)" = "available" ]
 }
 
-# ── Durum doğruluğu ───────────────────────────────────────────────────
+# ── Status accuracy ───────────────────────────────────────────────────
 
-@test "MAS_SKIP_IDS ile atlanan uygulama 'kaldı' sayılmaz" {
+@test "an app skipped via MAS_SKIP_IDS is not counted as 'left over'" {
     mkdir -p "$HOME/.config/macupdate"
     echo 'MAS_SKIP_IDS=(456)' >"$HOME/.config/macupdate/config.sh"
     stub mas "
@@ -176,7 +176,7 @@ esac"
     ! grep -q '^mas upgrade 456' "$CALLS"
 }
 
-@test "brew doctor uyarısı tek başına brew'u kısmi yapmaz" {
+@test "a brew doctor warning alone does not make brew partial" {
     stub_brew
     export BREW_DOCTOR_RC=1
     run "$SCRIPT" --only brew --json
@@ -185,7 +185,7 @@ esac"
     [[ "$output" == *"brew doctor"* ]]
 }
 
-@test "pinned formula 'kaldı' sayılmaz" {
+@test "a pinned formula is not counted as 'left over'" {
     stub_brew
     export BREW_OUTDATED_FORMULA='foo\n' BREW_PINNED='foo\n'
     run "$SCRIPT" --only brew --json
@@ -193,7 +193,7 @@ esac"
     [ "$(json_status "$(last_json)" brew)" = "current" ]
 }
 
-@test "brew güncellemesi sayılır; brew upgrade hatası kısmi + exit 2" {
+@test "brew updates are counted; a brew upgrade failure is partial + exit 2" {
     stub_brew
     export BREW_OUTDATED_FORMULA='wget\n' BREW_OUTDATED_AFTER='' BREW_STATE="$TEST_HOME/.brew_state"
     run "$SCRIPT" --only brew --json
@@ -206,7 +206,7 @@ esac"
     [ "$(json_status "$(last_json)" brew)" = "partial" ]
 }
 
-@test "gem outdated stderr uyarıları eski gem sayılmaz" {
+@test "gem outdated stderr warnings are not counted as outdated gems" {
     stub_brew
     mkdir -p "$TEST_HOME/rubyprefix/bin" "$TEST_HOME/gems"
     export BREW_RUBY_PREFIX="$TEST_HOME/rubyprefix"
@@ -232,7 +232,7 @@ EOF
     [ "$(json_status "$(last_json)" ruby)" = "updated" ]
 }
 
-@test "volta'nın paketlediği npm 'hâlâ eski' sayılmaz" {
+@test "npm bundled by volta is not counted as 'still outdated'" {
     stub volta
     stub npm 'case "$1" in outdated) echo "{\"npm\": {\"current\":\"11\",\"latest\":\"12\"}}";; esac'
     run "$SCRIPT" --only node --json
@@ -240,7 +240,7 @@ EOF
     [ "$(json_status "$(last_json)" node)" = "current" ]
 }
 
-@test "npm allowScripts engeli paket adlarıyla uyarılır ve kısmi olur" {
+@test "an npm allowScripts block is warned about with package names and is partial" {
     stub npm 'case "$1" in
   outdated) echo "{}";;
   update) echo "npm warn allow-scripts 1 package has install scripts not yet covered by allowScripts:"
@@ -252,16 +252,16 @@ esac'
     [[ "$output" == *"node-pty@1.0.0"* ]]
 }
 
-@test "pnpm global paketi yoksa pnpm update -g çağrılmaz" {
+@test "pnpm update -g is not called when there are no pnpm global packages" {
     stub pnpm 'case "$1" in ls) echo "No global packages found";; esac'
     run "$SCRIPT" --only node
     [ "$status" -eq 0 ]
     ! grep -q '^pnpm update' "$CALLS"
 }
 
-# ── Güvenli varsayılanlar ─────────────────────────────────────────────
+# ── Safe defaults ─────────────────────────────────────────────────────
 
-@test "varsayılan çalıştırma cache temizlemez, conda'ya dokunmaz" {
+@test "a default run does not clean caches and does not touch conda" {
     stub npm 'case "$1" in outdated) echo "{}";; esac'
     stub pnpm 'case "$1" in ls) echo "No global packages found";; esac'
     stub yarn 'case "$1" in --version) echo "4.18.0";; esac'
@@ -274,7 +274,7 @@ esac'
     grep -q '^pipx upgrade-all' "$CALLS"
 }
 
-@test "--extended SwiftPM cache'ini --aggressive-clean olmadan silmez" {
+@test "--extended does not delete the SwiftPM cache without --aggressive-clean" {
     stub swift
     mkdir -p "$HOME/Library/Caches/org.swift.swiftpm"
     touch "$HOME/Library/Caches/org.swift.swiftpm/keep"
@@ -282,40 +282,40 @@ esac'
     [ -f "$HOME/Library/Caches/org.swift.swiftpm/keep" ]
 }
 
-@test "--all deep-clean modüllerini içermez" {
+@test "--all does not include deep-clean modules" {
     run "$SCRIPT" --all --dry-run --skip-system
     [ "$status" -eq 0 ]
     [[ "$output" != *"[browser-cache]"* ]]
     [[ "$output" == *"[deno]"* ]]
 }
 
-@test "deep-clean tty yokken onaysız silmez" {
+@test "deep-clean does not delete without confirmation when there is no tty" {
     mkdir -p "$HOME/Library/Caches/Google/Chrome"
     touch "$HOME/Library/Caches/Google/Chrome/keep"
     run bash -c '"$0" --only browser-cache </dev/null' "$SCRIPT"
     [ -f "$HOME/Library/Caches/Google/Chrome/keep" ]
 }
 
-@test "deep-clean --yes ile siler" {
+@test "deep-clean deletes with --yes" {
     mkdir -p "$HOME/Library/Caches/Google/Chrome"
     touch "$HOME/Library/Caches/Google/Chrome/gone"
     run bash -c '"$0" --only browser-cache --yes </dev/null' "$SCRIPT"
     [ ! -e "$HOME/Library/Caches/Google/Chrome/gone" ]
 }
 
-@test "--maintenance uv cache prune zaman aşımına uğrar, takılmaz" {
-    stub pgrep 'exit 1'   # gerçek makinedeki uv süreçlerinden yalıt
+@test "--maintenance uv cache prune times out instead of hanging" {
+    stub pgrep 'exit 1'   # isolate from uv processes on the real machine
     stub uv 'case "$1 $2" in "cache prune") exec sleep 30;; esac'
     export MACUPDATE_UV_PRUNE_TIMEOUT=2
     SECONDS=0
     run "$SCRIPT" --maintenance --only cache
     [ "$SECONDS" -lt 15 ]
-    [[ "$output" == *"zaman aşımı"* ]]
+    [[ "$output" == *"timed out"* ]]
 }
 
-# ── Kilit, log, JSON ──────────────────────────────────────────────────
+# ── Lock, log, JSON ───────────────────────────────────────────────────
 
-@test "kilit doluyken 75 ile çıkar ve boş log bırakmaz" {
+@test "exits with 75 when the lock is held and leaves no empty log" {
     mkdir -p "$LOGDIR/run.lock"
     bash -c 'exec -a macupdate-holder sleep 30' &
     HOLDER_PID=$!
@@ -326,7 +326,7 @@ esac'
     [ "$(log_count)" -eq 0 ]
 }
 
-@test "latest.log bu çalıştırmanın loguna işaret eder" {
+@test "latest.log points to this run's log" {
     run "$SCRIPT" --dry-run --skip-system
     [ "$status" -eq 0 ]
     target=$(readlink "$LOGDIR/latest.log")
@@ -334,7 +334,7 @@ esac'
     [[ "$target" == "$LOGDIR"/macupdate-*.log ]]
 }
 
-@test "--json-only stdout'u geçerli JSON (alt komut çıktısı karışmaz)" {
+@test "--json-only stdout is valid JSON (no subcommand output mixed in)" {
     stub git 'echo "Already up to date."'
     mkdir -p "$HOME/.fzf"
     printf '#!/bin/bash\necho "fzf binary installed"\n' >"$HOME/.fzf/install"
@@ -344,9 +344,9 @@ esac'
     printf '%s' "$output" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["modules"]["fzf"]["status"]'
 }
 
-# ── Rapor modu ────────────────────────────────────────────────────────
+# ── Report mode ───────────────────────────────────────────────────────
 
-@test "--report hiçbir değiştiren komutu çalıştırmaz ve sayımı stdout'tan yapar" {
+@test "--report runs no command that changes anything and counts from stdout" {
     stub_brew
     export BREW_OUTDATED_FORMULA='wget\n'
     stub npm 'case "$1" in outdated) [[ "$*" == *--json* ]] && echo "{\"left-pad\": {}}" || echo "left-pad 1 2"; echo "npm warn something" >&2;; esac'
@@ -372,24 +372,24 @@ import json,sys
 m=json.load(open(sys.argv[1]))["modules"]
 assert m["ruby"]["detail"].startswith("1 gem"), m["ruby"]
 assert m["node"]["detail"].startswith("1 npm"), m["node"]
-assert m["brew"]["detail"].startswith("1 paket"), m["brew"]
+assert m["brew"]["detail"].startswith("1 package"), m["brew"]
 PY
 }
 
-@test "--doctor npm'in cache'i değiştiren ve sürüm kontrollerini çalıştırmaz" {
+@test "--doctor does not run npm's cache-changing and version checks" {
     stub npm
     run "$SCRIPT" --doctor
     grep -q '^npm doctor ' "$CALLS"
     ! grep -qE '^npm doctor *$|^npm doctor .*(cache|versions)' "$CALLS"
 }
 
-@test "--report --skip-system softwareupdate'i sorgulamaz" {
+@test "--report --skip-system does not query softwareupdate" {
     run "$SCRIPT" --report --skip-system
     [ "$status" -eq 0 ]
     ! grep -q '^softwareupdate' "$CALLS"
 }
 
-@test "--dry-run ruby'de gem update/cleanup çalıştırmaz" {
+@test "--dry-run does not run gem update/cleanup for ruby" {
     stub_brew
     mkdir -p "$TEST_HOME/rubyprefix/bin" "$TEST_HOME/gems"
     export BREW_RUBY_PREFIX="$TEST_HOME/rubyprefix"
@@ -404,7 +404,7 @@ PY
 
 # ── v6.0.1 ────────────────────────────────────────────────────────────
 
-@test "ruby: salt-okunur hedefe giden plugin symlink'i önceden saptanır" {
+@test "ruby: a plugin symlink pointing to a read-only target is detected in advance" {
     stub_brew
     mkdir -p "$TEST_HOME/rubyprefix/bin" "$TEST_HOME/gems/plugins" "$TEST_HOME/cellar"
     echo "# plugin" >"$TEST_HOME/cellar/rdoc_plugin.rb"
@@ -420,7 +420,7 @@ PY
     [[ "$output" == *"symlink"* ]]
 }
 
-@test "node: volta paket sürüm değişimi güncelleme sayılır" {
+@test "node: a volta package version change counts as an update" {
     stub volta 'case "$1" in list)
   if [ -f "$HOME/.volta_state" ]; then v=1.1.0; else v=1.0.0; fi
   echo "package openclaw@$v / openclaw / node@24 npm@built-in (default)";; esac'
@@ -431,7 +431,7 @@ PY
     [[ "$output" == *"openclaw"* ]]
 }
 
-@test "node: kısmi gerekçeleri birlikte raporlanır (engellenen + hâlâ eski)" {
+@test "node: partial reasons are reported together (blocked + still outdated)" {
     stub npm 'case "$1" in
   outdated) echo "{\"left-pad\": {}}";;
   update) echo "npm warn allow-scripts   node-pty@1.0.0 (install: node-gyp rebuild)";;
@@ -445,10 +445,10 @@ esac'
 
 # ── v6.0.2 ────────────────────────────────────────────────────────────
 
-# volta, `npm update -g`'yi her pakete `npm update --global <ad>` olarak
-# uygular ve sürüm aynı olsa da paketi yeniden kurar (REPLACE); allowScripts
-# uyarıları her koşuda yeniden çıkar. Güncel paket hiç kurulmamalı.
-@test "node: volta paketleri güncelse npm update -g çağrılmaz" {
+# Volta applies `npm update -g` to every package as `npm update --global <name>`
+# and reinstalls the package even when the version is the same (REPLACE); allowScripts
+# warnings come back on every run. An up-to-date package must never be installed.
+@test "node: npm update -g is not called when volta packages are up to date" {
     stub volta 'case "$1" in list) echo "package openclaw@2026.9.7 / openclaw / node@24 npm@built-in (default)";; esac'
     stub npm 'case "$1" in
   outdated) echo "{}";;
@@ -462,7 +462,7 @@ esac'
     [ "$(json_status "$(last_json)" node)" = "current" ]
 }
 
-@test "node: yalnız yeni sürümü olan volta paketi güncellenir" {
+@test "node: only the volta package with a newer version is updated" {
     stub volta 'case "$1" in list)
   if [ -f "$HOME/.volta_state" ]; then v=1.1.0; else v=1.0.0; fi
   echo "package @scope/tool@$v / tool / node@24 npm@built-in (default)"
@@ -478,14 +478,14 @@ esac'
     [ "$(json_status "$(last_json)" node)" = "updated" ]
 }
 
-@test "node: sürümü sorgulanamayan volta paketi yine güncellenir" {
+@test "node: a volta package whose version cannot be queried is still updated" {
     stub volta 'case "$1" in list) echo "package openclaw@1.0.0 / openclaw / node@24 npm@built-in (default)";; esac'
     stub npm 'case "$1" in outdated) echo "{}";; view) exit 1;; esac'
     run "$SCRIPT" --only node
     grep -qx 'npm update -g openclaw' "$CALLS"
 }
 
-@test "node --dry-run: eski volta paketi 'mevcut' raporlanır, npm update çalışmaz" {
+@test "node --dry-run: an outdated volta package is reported as 'available', npm update does not run" {
     stub volta 'case "$1" in list) echo "package openclaw@1.0.0 / openclaw / node@24 npm@built-in (default)";; esac'
     stub npm 'case "$1" in outdated) echo "{}";; view) echo "1.1.0";; esac'
     run "$SCRIPT" --dry-run --only node --json
@@ -494,7 +494,7 @@ esac'
     [ "$(json_status "$(last_json)" node)" = "available" ]
 }
 
-@test "node --report: volta paket güncellemesi sayılır" {
+@test "node --report: a volta package update is counted" {
     stub volta 'case "$1" in list) echo "package openclaw@1.0.0 / openclaw / node@24 npm@built-in (default)";; esac'
     stub npm 'case "$1" in outdated) [[ "$*" == *--json* ]] && echo "{}";; view) echo "1.1.0";; esac'
     run "$SCRIPT" --report --only node --json
@@ -505,7 +505,7 @@ esac'
     [[ "$detail" == "1 "* ]]
 }
 
-@test "brew: kullanımdan kalkmış HOMEBREW_NO_REQUIRE_TAP_TRUST export edilmez" {
+@test "brew: the deprecated HOMEBREW_NO_REQUIRE_TAP_TRUST is not exported" {
     unset HOMEBREW_NO_REQUIRE_TAP_TRUST
     stub brew "echo \"TRUST=\${HOMEBREW_NO_REQUIRE_TAP_TRUST-unset}\" >> \"$CALLS\""
     run "$SCRIPT" --only brew-services
@@ -513,7 +513,7 @@ esac'
     ! grep -q '^TRUST=1' "$CALLS"
 }
 
-@test "brew-services: hata durumundaki servis uyarılır" {
+@test "brew-services: a service in the error state is warned about" {
     stub_brew
     export BREW_SERVICES='Name          Status  User File\ncloudflared   error  1       user ~/Library/LaunchAgents/sh.brew.cloudflared.plist\nredis         started user ~/Library/LaunchAgents/homebrew.mxcl.redis.plist\ncolima        none\n'
     run "$SCRIPT" --only brew-services --json
@@ -529,7 +529,7 @@ assert any("cloudflared" in w for w in d["warnings"]), d["warnings"]
 PY
 }
 
-@test "başlık kutusunun sağ kenarı hizalı" {
+@test "the right edge of the header box is aligned" {
     run "$SCRIPT" --dry-run --skip-system --only mas
     [ "$status" -eq 0 ]
     printf '%s\n' "$output" | head -4 | /usr/bin/python3 -c '
@@ -539,19 +539,19 @@ assert lines[0].startswith("╔") and lines[3].startswith("╚"), lines
 assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
 }
 
-@test "atlanan modülün gerekçesi bir kez yazılır" {
+@test "a skipped module's reason is written once" {
     run "$SCRIPT" --only docker
     [ "$status" -eq 0 ]
-    [ "$(printf '%s\n' "$output" | grep -c 'Docker prune isteğe bağlı')" -eq 1 ]
+    [ "$(printf '%s\n' "$output" | grep -c 'Docker prune is optional')" -eq 1 ]
 }
 
-@test "en yavaş modüller listesinde süreler sağa hizalı" {
+@test "durations in the slowest modules list are right-aligned" {
     stub mas 'sleep 2'
     run "$SCRIPT" --only mas
     printf '%s\n' "$output" | grep -qE '^ {2}[ 0-9]{3}s  mas$'
 }
 
-@test "softwareupdate başlık gürültüsünü göstermez" {
+@test "softwareupdate does not show header noise" {
     stub softwareupdate 'echo "Software Update Tool"; echo; echo "Finding available software"; echo "No new software available." >&2'
     run "$SCRIPT" --only softwareupdate
     [ "$status" -eq 0 ]
@@ -559,14 +559,14 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
     [[ "$output" == *"No new software available."* ]]
 }
 
-@test "rust: rustup update kendini denetlediyse rustup self update çağrılmaz" {
+@test "rust: rustup self update is not called if rustup update already checked itself" {
     stub rustup 'case "$1" in update) echo "info: checking for self-update (current version: 1.29.1)";; esac'
     run "$SCRIPT" --only rust
     grep -q '^rustup update' "$CALLS"
     ! grep -q '^rustup self update' "$CALLS"
 }
 
-@test "rust: self-update denetimi yoksa rustup self update çağrılır" {
+@test "rust: rustup self update is called if there was no self-update check" {
     stub rustup
     run "$SCRIPT" --only rust
     grep -q '^rustup self update' "$CALLS"
@@ -574,9 +574,9 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
 
 # ── v6.0.3 ────────────────────────────────────────────────────────────
 
-# CodingAssistant/codex, Xcode'daki Codex ajanının ayar/oturum dizinidir;
-# Agents/* indirilmiş ajanlardır. Cache değiller (2026-10-02'de silinmişti).
-@test "app-cache Xcode CodingAssistant dizinlerine dokunmaz" {
+# CodingAssistant/codex is the settings/session directory of the Codex agent in Xcode;
+# Agents/* are downloaded agents. They are not caches (they had been deleted on 2026-10-02).
+@test "app-cache does not touch the Xcode CodingAssistant directories" {
     local ca="$HOME/Library/Developer/Xcode/CodingAssistant"
     mkdir -p "$ca/Agents/claude" "$ca/Agents/codex" "$ca/codex" "$HOME/Library/Caches/JetBrains"
     touch "$ca/Agents/claude/agent" "$ca/Agents/codex/agent" "$ca/codex/auth.json" "$HOME/Library/Caches/JetBrains/gone"
@@ -588,55 +588,55 @@ assert len({len(l) for l in lines}) == 1, [len(l) for l in lines]'
     [ ! -e "$HOME/Library/Caches/JetBrains/gone" ]
 }
 
-@test "node: başarısız alt komut adıyla raporlanır" {
+@test "node: a failed subcommand is reported by name" {
     stub bun 'echo "Bun upgrade failed with error: HTTPForbidden"; exit 1'
     run "$SCRIPT" --only node --json
     [ "$status" -eq 2 ]
     [[ "$(json_detail "$(last_json)" node)" == *"bun upgrade"* ]]
 }
 
-@test "python: başarısız alt komut adıyla raporlanır" {
+@test "python: a failed subcommand is reported by name" {
     stub pipx 'exit 1'
     run "$SCRIPT" --only python --json
     [ "$status" -eq 2 ]
     [[ "$(json_detail "$(last_json)" python)" == *"pipx upgrade-all"* ]]
 }
 
-@test "rust: başarısız alt komut adıyla raporlanır" {
+@test "rust: a failed subcommand is reported by name" {
     stub rustup 'case "$1" in update) exit 1;; esac'
     run "$SCRIPT" --only rust --json
     [ "$status" -eq 2 ]
     [[ "$(json_detail "$(last_json)" rust)" == *"rustup update"* ]]
 }
 
-@test "deep-clean: onay zaman aşımı gerekçesi doğru yazılır" {
+@test "deep-clean: the confirmation timeout reason is written correctly" {
     mkdir -p "$HOME/Library/Caches/Google/Chrome"
     touch "$HOME/Library/Caches/Google/Chrome/keep"
     export MACUPDATE_CONFIRM_TIMEOUT=1
     run bash -c 'sleep 3 | script -q /dev/null "$0" --only browser-cache --json' "$SCRIPT"
     [ -f "$HOME/Library/Caches/Google/Chrome/keep" ]
-    [[ "$(json_detail "$(last_json)" browser-cache)" == *"yanıt yok"* ]]
+    [[ "$(json_detail "$(last_json)" browser-cache)" == *"no answer"* ]]
 }
 
-@test "mail-downloads: tty yoksa gerekçe 'kullanıcı iptal' değil" {
+@test "mail-downloads: without a tty the reason is not 'user cancelled'" {
     local md="$HOME/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/X"
     mkdir -p "$md"; echo data >"$md/a.pdf"
     run bash -c '"$0" --only mail-downloads --json </dev/null' "$SCRIPT"
     [ -f "$md/a.pdf" ]
-    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"tty yok"* ]]
+    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"no tty"* ]]
 }
 
-@test "mail-downloads: silinince durum ayrıntısı bunu söyler" {
+@test "mail-downloads: when deleted, the status detail says so" {
     local md="$HOME/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/X"
     mkdir -p "$md"; echo data >"$md/a.pdf"
     run bash -c '"$0" --only mail-downloads --yes --json </dev/null' "$SCRIPT"
     [ ! -e "$md" ]
-    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"temizlendi"* ]]
+    [[ "$(json_detail "$(last_json)" mail-downloads)" == *"cleaned"* ]]
 }
 
-# Ruby ile gelen (varsayılan/bundled) gem'ler `brew upgrade ruby` ile gelir;
-# gem update'e verilince io-wait 1.0.0 / rdoc 8.1.0 karışımı oluşmuştu.
-ruby_fixture() {  # ruby_fixture "<outdated önce>" "<outdated sonra>" "<Ruby ile gelenler>"
+# Gems bundled with Ruby (default/bundled) come with `brew upgrade ruby`;
+# passing them to gem update had produced an io-wait 1.0.0 / rdoc 8.1.0 mix.
+ruby_fixture() {  # ruby_fixture "<outdated before>" "<outdated after>" "<bundled with Ruby>"
     stub_brew
     mkdir -p "$TEST_HOME/rubyprefix/bin" "$TEST_HOME/gems"
     export BREW_RUBY_PREFIX="$TEST_HOME/rubyprefix"
@@ -655,7 +655,7 @@ EOF
     chmod +x "$TEST_HOME/rubyprefix/bin/gem" "$TEST_HOME/rubyprefix/bin/ruby"
 }
 
-@test "ruby: Ruby ile gelen gem'ler gem update'e verilmez" {
+@test "ruby: gems bundled with Ruby are not passed to gem update" {
     ruby_fixture 'csv (3.3.5 < 3.3.6)\nio-wait (0.4.0 < 1.0.0)\nrdoc (7.0.4 < 8.1.0)\n' \
                  'io-wait (0.4.0 < 1.0.0)\nrdoc (7.0.4 < 8.1.0)\n' 'io-wait\\nrdoc\\n'
     run "$SCRIPT" --only ruby --json
@@ -663,11 +663,11 @@ EOF
     grep -qx 'gem update --no-document csv' "$CALLS"
     ! grep -E '^gem update --no-document' "$CALLS" | grep -qE 'io-wait|rdoc' || false
     [ "$(json_status "$(last_json)" ruby)" = "updated" ]
-    [[ "$output" == *"Ruby ile gelen 2 gem atlandı"* ]]
+    [[ "$output" == *"Skipped 2 gems bundled with Ruby"* ]]
     grep -q 'io-wait rdoc' "$(find "$LOGDIR" -name 'macupdate-*.log' | head -1)"
 }
 
-@test "ruby: yalnız Ruby ile gelen gem'ler eskiyse gem update çağrılmaz" {
+@test "ruby: gem update is not called if only gems bundled with Ruby are outdated" {
     ruby_fixture 'io-wait (0.4.0 < 1.0.0)\n' 'io-wait (0.4.0 < 1.0.0)\n' 'io-wait\\n'
     run "$SCRIPT" --only ruby --json
     [ "$status" -eq 0 ]
@@ -676,10 +676,10 @@ EOF
     [ "$(json_status "$(last_json)" ruby)" = "current" ]
 }
 
-# ── --repos (gerçek git depolarıyla) ──────────────────────────────────
+# ── --repos (with real git repositories) ──────────────────────────────
 
-# git_clone_fixture KOVA AD — $TEST_HOME/remotes/AD.git (bare) ve onun
-# $HOME/projects/KOVA/AD klonu; ilk commit'te izlenen "file" var.
+# git_clone_fixture BUCKET NAME — $TEST_HOME/remotes/NAME.git (bare) and its
+# $HOME/projects/BUCKET/NAME clone; the first commit has a tracked "file".
 git_clone_fixture() {
     local b="$1" n="$2" seed="$TEST_HOME/seed-$1-$2"
     git init -q -b main "$seed"
@@ -690,7 +690,7 @@ git_clone_fixture() {
     git clone -q --bare "$seed" "$TEST_HOME/remotes/$n.git"
     git clone -q "$TEST_HOME/remotes/$n.git" "$HOME/projects/$b/$n"
 }
-remote_commit() {  # remote_commit AD — uzak depoya yeni commit gönder
+remote_commit() {  # remote_commit NAME — push a new commit to the remote repository
     local w="$TEST_HOME/work-$1"
     [[ -d "$w" ]] || git clone -q "$TEST_HOME/remotes/$1.git" "$w"
     echo "$RANDOM" >>"$w/file"
@@ -700,7 +700,7 @@ remote_commit() {  # remote_commit AD — uzak depoya yeni commit gönder
 head_of()   { git -C "$HOME/projects/$1" rev-parse HEAD; }
 remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
 
-@test "repos: geride kalan temiz depo fast-forward edilir" {
+@test "repos: a clean repository that is behind is fast-forwarded" {
     git_clone_fixture clones foo
     remote_commit foo
     run "$SCRIPT" --only repos --json
@@ -710,7 +710,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [[ "$output" == *"clones/foo"*"+1"* ]]
 }
 
-@test "repos: yerel değişikliği olan depoya dokunulmaz" {
+@test "repos: a repository with local changes is not touched" {
     git_clone_fixture private bar
     remote_commit bar
     old=$(head_of private/bar)
@@ -721,7 +721,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     grep -q yerel "$HOME/projects/private/bar/file"
 }
 
-@test "repos: remote'suz depo hata sayılmaz, yerel/ kapsam dışı" {
+@test "repos: a repository without a remote is not an error, yerel/ is out of scope" {
     git_clone_fixture clones foo
     git init -q -b main "$HOME/projects/private/noremote"
     git_clone_fixture yerel baz
@@ -733,7 +733,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [ "$(json_status "$(last_json)" repos)" = "current" ]
 }
 
-@test "repos: ayrışmış depo adıyla kısmi raporlanır" {
+@test "repos: a diverged repository is reported as partial by name" {
     git_clone_fixture clones foo
     remote_commit foo
     echo yerel-commit >>"$HOME/projects/clones/foo/file"
@@ -745,7 +745,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [[ "$(json_detail "$(last_json)" repos)" == *"clones/foo"* ]]
 }
 
-@test "repos: depodaki git hook'ları çalıştırılmaz" {
+@test "repos: git hooks in the repository are not run" {
     git_clone_fixture clones foo
     remote_commit foo
     printf '#!/bin/sh\ntouch "%s"\n' "$TEST_HOME/hook-ran" >"$HOME/projects/clones/foo/.git/hooks/post-merge"
@@ -755,7 +755,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [ ! -e "$TEST_HOME/hook-ran" ]
 }
 
-@test "repos --dry-run: fetch ve merge yapılmaz" {
+@test "repos --dry-run: no fetch or merge" {
     git_clone_fixture clones foo
     remote_commit foo
     old=$(head_of clones/foo)
@@ -767,7 +767,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [ "$(json_status "$(last_json)" repos)" = "planned" ]
 }
 
-@test "repos: yanıt vermeyen remote zaman aşımına uğrar, takılmaz" {
+@test "repos: an unresponsive remote times out instead of hanging" {
     git_clone_fixture clones foo
     git -C "$HOME/projects/clones/foo" remote set-url origin ssh://example.invalid/foo.git
     stub ssh 'exec sleep 30'
@@ -779,7 +779,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [[ "$(json_detail "$(last_json)" repos)" == *"clones/foo"* ]]
 }
 
-@test "repos --dry-run depoları kova başına tek satırda listeler" {
+@test "repos --dry-run lists repositories on one line per bucket" {
     git_clone_fixture clones foo
     git_clone_fixture clones bar
     git_clone_fixture private baz
@@ -790,9 +790,9 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     printf '%s\n' "$output" | grep -qE '^  private \(1\): baz$'
 }
 
-# PR birleşip uzak dal silinince fetch --prune upstream'i kaldırır; depo
-# sessizce "güncel" sayılmamalı.
-@test "repos: upstream'i silinmiş dal bildirilir" {
+# When a PR is merged and the remote branch is deleted, fetch --prune removes the upstream;
+# the repository must not silently count as "up to date".
+@test "repos: a branch whose upstream was deleted is reported" {
     git_clone_fixture clones foo
     local w="$TEST_HOME/work-foo"
     git clone -q "$TEST_HOME/remotes/foo.git" "$w"
@@ -802,36 +802,36 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     git -C "$TEST_HOME/remotes/foo.git" branch -q -D feat
     run "$SCRIPT" --only repos --json
     [ "$status" -eq 0 ]
-    [[ "$output" == *"upstream'i silinmiş"*"clones/foo"* ]]
+    [[ "$output" == *"upstream deleted"*"clones/foo"* ]]
 }
 
-# ── v6.0.6: --all çıktısındaki yanlış durumlar ────────────────────────
+# ── v6.0.6: wrong statuses in --all output ────────────────────────────
 
-@test "aws: çalışmayan ikili kısmi + uyarı, 'brew ile yapıldı' denmez" {
+@test "aws: a binary that does not run is partial + warning, no 'done with brew' claim" {
     stub aws 'echo "/usr/local/bin/aws: Bad CPU type in executable" >&2; exit 126'
     run "$SCRIPT" --only aws --json
     [ "$status" -eq 2 ]
     [[ "$output" == *"Rosetta"* ]]
-    [[ "$output" != *"brew upgrade ile yapıldı"* ]]
+    [[ "$output" != *"done with brew upgrade"* ]]
     [ "$(json_status "$(last_json)" aws)" = "partial" ]
 }
 
-@test "aws: brew dışı kurulum doğru raporlanır" {
+@test "aws: a non-brew install is reported correctly" {
     stub aws 'echo "aws-cli/2.31.0 Python/3.13 Darwin/27 exe/x86_64"'
     run "$SCRIPT" --only aws --json
     [ "$status" -eq 0 ]
-    [[ "$output" != *"brew upgrade ile yapıldı"* ]]
-    [[ "$(json_detail "$(last_json)" aws)" == *"brew dışı"* ]]
+    [[ "$output" != *"done with brew upgrade"* ]]
+    [[ "$(json_detail "$(last_json)" aws)" == *"non-brew"* ]]
 }
 
-@test "mise: self-update hatası kısmi raporlanır" {
+@test "mise: a self-update failure is reported as partial" {
     stub mise 'case "$1" in self-update) echo "mise ERROR RateLimitedError" >&2; exit 1;; esac'
     run "$SCRIPT" --only mise --json
     [ "$status" -eq 2 ]
     [[ "$(json_detail "$(last_json)" mise)" == *"mise self-update"* ]]
 }
 
-@test "pyenv: update eklentisi yoksa çağrılmaz" {
+@test "pyenv: not called if the update plugin is missing" {
     stub pyenv 'case "$1" in root) echo "$HOME/.pyenv";; commands) printf "install\nversions\n";; update) exit 1;; esac'
     run "$SCRIPT" --only pyenv --json
     [ "$status" -eq 0 ]
@@ -839,7 +839,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [ "$(json_status "$(last_json)" pyenv)" = "skipped" ]
 }
 
-@test "vscode: code komutu Cursor'a aitse eklentiler iki kez kurulmaz" {
+@test "vscode: extensions are not installed twice if the code command belongs to Cursor" {
     local bin="$TEST_HOME/Applications/Cursor.app/Contents/Resources/app/bin"
     mkdir -p "$bin"
     printf '#!/bin/bash\necho "code $*" >> "%s"\n[ "$1" = --list-extensions ] && echo ms-python.python\nexit 0\n' "$CALLS" >"$bin/code"
@@ -851,16 +851,16 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [ "$(json_status "$(last_json)" vscode)" = "skipped" ]
 }
 
-@test "--maintenance: uv süreci çalışırken cache prune beklemeden atlanır" {
+@test "--maintenance: cache prune is skipped without waiting while a uv process is running" {
     stub pgrep 'echo 4242'
     stub uv 'case "$1 $2" in "cache prune") exec sleep 30;; esac'
     export MACUPDATE_UV_PRUNE_TIMEOUT=3
     run "$SCRIPT" --maintenance --only cache
     ! grep -q '^uv cache prune' "$CALLS" || false
-    [[ "$output" == *"uv süreci çalışıyor"* ]]
+    [[ "$output" == *"uv is running"* ]]
 }
 
-@test "omz: güncelleme '+N commit' diye özetlenir, banner ve git çıktısı basılmaz" {
+@test "omz: an update is summarized as '+N commit', banner and git output are not printed" {
     mkdir -p "$HOME/.oh-my-zsh/tools" "$HOME/.oh-my-zsh/custom/plugins"
     printf '#!/bin/bash\necho "  __ omz-banner __"\necho "Hooray! Oh My Zsh has been updated!"\n' >"$HOME/.oh-my-zsh/tools/upgrade.sh"
     chmod +x "$HOME/.oh-my-zsh/tools/upgrade.sh"
@@ -875,7 +875,7 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [ "$(json_status "$(last_json)" omz)" = "updated" ]
 }
 
-@test "repos varsayılan koşuda çalışmaz" {
+@test "repos does not run in a default run" {
     git_clone_fixture clones foo
     remote_commit foo
     old=$(head_of clones/foo)
@@ -883,15 +883,15 @@ remote_head() { git -C "$TEST_HOME/remotes/$1.git" rev-parse main; }
     [ "$(head_of clones/foo)" = "$old" ]
 }
 
-@test "log dosyasına renk kodu yazılmaz" {
+@test "no color codes are written to the log file" {
     run bash -c 'sleep 2 | script -q /dev/null "$0" --only mas' "$SCRIPT"
     [[ "$output" == *$'\033'* ]]
     ! grep -q $'\033' "$(find "$LOGDIR" -name 'macupdate-*.log' | head -1)"
 }
 
-# ── v6.0.7: dry-run günlük döndürmez ─────────────────────────────
+# ── v6.0.7: dry-run does not rotate logs ─────────────────────────
 
-# LOG_MAX_DAYS'ten eski bir günlük ve JSON'unu LOGDIR'e koyar
+# Puts a log older than LOG_MAX_DAYS and its JSON into LOGDIR
 old_log_fixture() {
     mkdir -p "$LOGDIR"
     echo eski >"$LOGDIR/macupdate-20200101-000000.log"
@@ -899,7 +899,7 @@ old_log_fixture() {
     touch -t 202001010000 "$LOGDIR/macupdate-20200101-000000.log" "$LOGDIR/macupdate-20200101-000000.json"
 }
 
-@test "--dry-run eski günlükleri silmez" {
+@test "--dry-run does not delete old logs" {
     stub_brew
     old_log_fixture
     run "$SCRIPT" --only brew-services --dry-run
@@ -908,7 +908,7 @@ old_log_fixture() {
     [ -f "$LOGDIR/macupdate-20200101-000000.json" ]
 }
 
-@test "dry-run olmayan koşu eski günlükleri döndürür" {
+@test "a non-dry-run run rotates old logs" {
     stub_brew
     old_log_fixture
     run "$SCRIPT" --only brew-services

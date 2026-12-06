@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# macupdate — macOS güncelleme, bakım ve sağlık aracı
-# v6.0.7 — gerçek dry-run, gürültüsüz durumlar, modül kaydı, güvenli varsayılanlar
+# macupdate — macOS update, maintenance and health tool
+# v6.0.7 — real dry-run, noise-free statuses, module registry, safe defaults
 #
-# Temel kullanım:
-#   macupdate                         # Güvenli çekirdek güncellemeler
-#   macupdate --report                # Güncelleme yapmadan kapsamlı rapor
-#   macupdate --dry-run               # Yapılacak komutları göster (hiçbirini çalıştırmaz)
-#   macupdate --doctor                # Kurulum/izin/sağlık kontrolleri
-#   macupdate --only <modül>[,<modül>]  # Seçili modüller (grubu kendiliğinden açar)
-#   macupdate --list-modules          # Modülleri gruplarıyla listele
+# Basic usage:
+#   macupdate                         # Safe core updates
+#   macupdate --report                # Comprehensive report without updating
+#   macupdate --dry-run               # Show the commands it would run (runs none of them)
+#   macupdate --doctor                # Installation/permission/health checks
+#   macupdate --only <module>[,<module>]  # Selected modules (enables their group automatically)
+#   macupdate --list-modules          # List modules with their groups
 #
-# Sistem ve bakım:
+# System and maintenance:
 #   macupdate --install-system-updates
 #   macupdate --greedy
 #   macupdate --maintenance [--xcode-clean]
@@ -19,148 +19,148 @@
 #   macupdate --go-clean
 #   macupdate --aggressive-clean
 #
-# Genişletilmiş gruplar:
+# Extended groups:
 #   macupdate --extended
 #   macupdate --editors
 #   macupdate --deep-clean
 #   macupdate --ollama-update
 #   macupdate --repos [path]          # ~/projects/{public,private,clones}
-#                                     # depoları: fetch + yalnız fast-forward
+#                                     # repositories: fetch + fast-forward only
 #   macupdate --audit
 #   macupdate --inventory [path]
 #   macupdate --all                   # extended + editors + maintenance
-#                                     # (deep-clean dahil DEĞİL; ayrıca iste)
+#                                     # (deep-clean is NOT included; request it separately)
 #
-# Otomasyon:
-#   macupdate --json                  # İnsan özeti + JSON dosyası
-#   macupdate --json-only             # stdout yalnız JSON
+# Automation:
+#   macupdate --json                  # Human summary + JSON file
+#   macupdate --json-only             # stdout is JSON only
 #   macupdate --json-file <path>
 #   macupdate --quiet
 #   macupdate --notify
-#   macupdate --yes                   # Onay sorularını evet say (deep-clean vb.)
+#   macupdate --yes                   # Treat confirmation prompts as yes (deep-clean etc.)
 #   macupdate --init-config
-#   macupdate --unlock                # Yalnız bayat kilidi temizler
+#   macupdate --unlock                # Only clears a stale lock
 #
-# Çıkış kodları:
-#   0   her şey tamam (güncel/güncellendi/atlandı)
-#   1   en az bir modül hata verdi
-#   2   en az bir modül kısmi kaldı ya da yeniden başlatma gerekiyor
-#   64  kullanım hatası (bilinmeyen parametre/modül)
-#   69  macOS değil
-#   75  başka bir macupdate çalışıyor (kilit)
+# Exit codes:
+#   0   everything OK (up to date/updated/skipped)
+#   1   at least one module failed
+#   2   at least one module was left partial or a restart is required
+#   64  usage error (unknown parameter/module)
+#   69  not macOS
+#   75  another macupdate is running (lock)
 #
 # Config: ~/.config/macupdate/config.sh
-# Log:    ~/.cache/macupdate/macupdate-YYYYMMDD-HHMMSS.log  (latest.log → son)
+# Log:    ~/.cache/macupdate/macupdate-YYYYMMDD-HHMMSS.log  (latest.log → latest)
 # JSON:   ~/.cache/macupdate/macupdate-YYYYMMDD-HHMMSS.json
 #
-# Güvenlik ilkeleri:
-#   • --dry-run hiçbir değiştiren komutu çalıştırmaz; yalnız salt-okunur
-#     sorgular (outdated/list/doctor) koşar.
-#   • Varsayılan çalıştırma cache silmez (npm/uv/pnpm/yarn cache, Docker,
-#     Xcode, Go modcache, SwiftPM). Bunlar --maintenance/--aggressive-clean ister.
-#   • deep-clean silmeden önce onay ister; tty yoksa --yes olmadan silmez.
-#   • conda'ya dokunulmaz (yalnız sürüm raporu); sudo gem/chown yapılmaz.
-#   • Durumlar gerçek sonuca göre: sayımlar yalnız stdout'tan yapılır,
-#     brew doctor uyarısı ve pinned formula'lar "kısmi" saydırmaz.
-#   • run.lock PID, süreç komutu, host ve benzersiz token ile doğrulanır.
+# Safety principles:
+#   • --dry-run never runs a command that changes anything; it only runs read-only
+#     queries (outdated/list/doctor).
+#   • A default run does not delete caches (npm/uv/pnpm/yarn cache, Docker,
+#     Xcode, Go modcache, SwiftPM). Those require --maintenance/--aggressive-clean.
+#   • deep-clean asks for confirmation before deleting; without a tty it does not delete unless --yes is given.
+#   • conda is never touched (version report only); no sudo gem/chown.
+#   • Statuses follow the real outcome: counts are taken from stdout only,
+#     and a brew doctor warning or pinned formulae do not count as "partial".
+#   • run.lock is validated by PID, process command, host and a unique token.
 #
-# v6.0.7 değişiklikleri:
-#   • GREEDY_EXCLUDE varsayılanı boş. Önceki sürümler yazarın kendi cask
-#     listesini varsayılan olarak taşıyordu; liste artık config.sh'de
-#     tutulur:  GREEDY_EXCLUDE+=(cask-adi baska-cask)
-#   • DÜZELTME: --dry-run eski günlükleri siliyordu (rotate_logs dry-run'da da
-#     çalışıyordu: LOG_MAX_DAYS'ten eski ve LOG_MAX_FILES'ı aşan günlükler).
-#     Günlük döndürme artık dry-run'da atlanır.
+# v6.0.7 changes:
+#   • GREEDY_EXCLUDE defaults to empty. Earlier versions shipped the author's own cask
+#     list as the default; the list now lives in
+#     config.sh:  GREEDY_EXCLUDE+=(cask-name another-cask)
+#   • FIX: --dry-run deleted old logs (rotate_logs also ran in dry-run:
+#     logs older than LOG_MAX_DAYS and beyond LOG_MAX_FILES).
+#     Log rotation is now skipped in dry-run.
 #
-# v6.0.6 değişiklikleri (--all çıktısındaki yanlış durumlar):
-#   • aws: çalışmayan ikili (ör. Rosetta'sız x86_64) uyarı + kısmi; "brew
-#     upgrade ile yapıldı" iddiası kalktı, kurulum türü raporlanır.
-#   • mise: self-update/upgrade hatası kısmi (yutulmuyordu); brew'le kurulu
-#     mise'de self-update çağrılmaz.
-#   • pyenv: pyenv-update eklentisi yoksa `pyenv update` çağrılmaz.
-#   • vscode: `code` komutu Cursor.app'e aitse atlanır (eklentiler cursor
-#     modülünde; iki kez --force kuruluyordu).
-#   • cache: uv süreci çalışıyorsa (uvx MCP sunucuları kilidi tutar) uv cache
-#     prune 60 sn beklemeden atlanır.
-#   • omz: banner ve git çıktısı yerine "eklenti +N commit"; hook'lar kapalı.
-#   • Testler: ortadaki `! cmd` doğrulamaları bats'ta set -e'den muaftı (hiç
-#     denetlenmiyordu); `|| false` ile zorunlu hale getirildi.
+# v6.0.6 changes (wrong statuses in --all output):
+#   • aws: a binary that does not run (e.g. x86_64 without Rosetta) is a warning + partial; the "done
+#     with brew upgrade" claim is gone, and the install type is reported.
+#   • mise: a self-update/upgrade failure is partial (it used to be swallowed); self-update
+#     is not called for mise installed with brew.
+#   • pyenv: `pyenv update` is not called if the pyenv-update plugin is missing.
+#   • vscode: skipped if the `code` command belongs to Cursor.app (the extensions are in the cursor
+#     module; they were being installed twice with --force).
+#   • cache: if a uv process is running (uvx MCP servers hold the lock), uv cache
+#     prune is skipped without waiting 60 s.
+#   • omz: "plugin +N commit" instead of the banner and git output; hooks are disabled.
+#   • Tests: `! cmd` assertions in the middle of a test were exempt from set -e in bats (never
+#     actually checked); they are now enforced with `|| false`.
 #
-# v6.0.5 değişiklikleri:
-#   • --repos --dry-run depoları kova başına tek satırda listeler (40 ayrı
-#     komut satırı yerine).
-#   • --repos: fetch --prune ile uzak dalı silinmiş (upstream'i kalmamış)
-#     depo sessizce "güncel" sayılmaz, adıyla bildirilir.
+# v6.0.5 changes:
+#   • --repos --dry-run lists the repositories on a single line per bucket (instead of 40 separate
+#     command lines).
+#   • --repos: a repository whose remote branch was deleted by fetch --prune (no upstream left)
+#     is no longer silently counted as "up to date"; it is reported by name.
 #
-# v6.0.4 değişiklikleri:
-#   • --repos yeniden yazıldı: ~/projects/{public,private,clones} kovalarının
-#     doğrudan alt depoları (REPOS_BUCKETS ile değişir; yerel/ ve iç içe
-#     klonlar hariç). Ağsız ön eleme: remote'suz, detached, upstream'siz ve
-#     izlenen dosyası değişmiş depolara dokunulmaz (adlar logda). Kalanlar
-#     paralel `git fetch --all --prune` (MACUPDATE_REPOS_JOBS=4, depo başı
-#     MACUPDATE_REPOS_TIMEOUT=60 sn, şifre/onay istemi beklemez) ve yalnız
-#     `git merge --ff-only @{u}`; depo hook'ları çalıştırılmaz. Ayrışmış ya da
-#     fetch'i başarısız depo adıyla "kısmi". Hâlâ yalnız --repos ile çalışır.
+# v6.0.4 changes:
+#   • --repos rewritten: direct child repositories of the ~/projects/{public,private,clones}
+#     buckets (changeable with REPOS_BUCKETS; yerel/ ("local") and nested
+#     clones excluded). Network-free pre-filter: repositories with no remote, a detached HEAD, no upstream, or
+#     modified tracked files are not touched (names in the log). The rest get a
+#     parallel `git fetch --all --prune` (MACUPDATE_REPOS_JOBS=4, per repository
+#     MACUPDATE_REPOS_TIMEOUT=60 s, no waiting on password/confirmation prompts) and only
+#     `git merge --ff-only @{u}`; repository hooks are not run. A diverged repository or
+#     one whose fetch failed is "partial", by name. Still runs only with --repos.
 #
-# v6.0.3 değişiklikleri:
-#   • DÜZELTME: deep-clean app-cache Xcode CodingAssistant dizinlerini
-#     (Agents/claude, Agents/codex = indirilmiş ajanlar; codex/ = Codex'in
-#     ayar/oturum dizini) "cache" diye siliyordu; listeden çıkarıldı.
-#   • node/python/rust kısmi gerekçesi başarısız alt komutu adıyla verir
-#     ("başarısız: bun upgrade").
-#   • Onay sorusu nedeni ayırır (tty yok / N sn yanıt yok / hayır); süre
-#     MACUPDATE_CONFIRM_TIMEOUT (varsayılan 60 sn); karar loga yazılır.
-#   • Log dosyasına ANSI renk kodu yazılmaz.
-#   • Ruby: gem update yalnız kullanıcının kurduğu gem'lere uygulanır; Ruby
-#     ile gelen (varsayılan/bundled) gem'ler atlanır ve "hâlâ eski" sayılmaz
-#     (argümansız gem update io-wait 1.0.0 ve rdoc 8.1.0'ı kurmuştu: her gem
-#     komutunda deprecation ve "already initialized constant" uyarıları).
+# v6.0.3 changes:
+#   • FIX: deep-clean app-cache was deleting the Xcode CodingAssistant directories
+#     (Agents/claude, Agents/codex = downloaded agents; codex/ = Codex's
+#     settings/session directory) as "cache"; they were removed from the list.
+#   • node/python/rust give the reason for partial by naming the failed subcommand
+#     ("failed: bun upgrade").
+#   • The confirmation prompt distinguishes the cause (no tty / no answer in N s / no); the timeout is
+#     MACUPDATE_CONFIRM_TIMEOUT (default 60 s); the decision is written to the log.
+#   • No ANSI color codes are written to the log file.
+#   • Ruby: gem update only applies to gems the user installed; gems that come
+#     with Ruby (default/bundled) are skipped and not counted as "still outdated"
+#     (gem update without arguments had installed io-wait 1.0.0 and rdoc 8.1.0: on every gem
+#     command, deprecation and "already initialized constant" warnings).
 #
-# v6.0.2 değişiklikleri:
-#   • DÜZELTME: volta altında `npm update -g` her volta paketini sürüm aynı
-#     olsa da yeniden kuruyordu (npm REPLACE); allowScripts uyarıları her
-#     koşuda node'u "kısmi" ve çıkış kodunu 2 yapıyordu. Artık `npm view` ile
-#     yalnız yeni sürümü olan paket güncellenir; --dry-run/--report sayar.
-#   • HOMEBREW_NO_REQUIRE_TAP_TRUST export edilmez (Homebrew 7'de kullanımdan
-#     kalktı, her brew komutunda uyarı basıyordu).
-#   • brew-services: "error" durumundaki servis uyarılır; yalnız "none"
-#     olmayan servisler gösterilir.
-#   • Başlık kutusu hizalı; atlanan modülün gerekçesi tek satır; en yavaş
-#     modül süreleri hizalı; softwareupdate başlık gürültüsü gösterilmez;
-#     rustup update kendini denetlediyse rustup self update tekrarlanmaz.
+# v6.0.2 changes:
+#   • FIX: under Volta, `npm update -g` reinstalled every Volta package even when the version
+#     was the same (npm REPLACE); allowScripts warnings made node "partial" and the exit code 2
+#     on every run. Now `npm view` is used so that
+#     only packages with a newer version are updated; --dry-run/--report count them.
+#   • HOMEBREW_NO_REQUIRE_TAP_TRUST is not exported (deprecated in Homebrew 7,
+#     it printed a warning on every brew command).
+#   • brew-services: a service in the "error" state is warned about; only services that are not
+#     "none" are shown.
+#   • The header box is aligned; a skipped module's reason is a single line; the slowest
+#     module durations are aligned; softwareupdate header noise is not shown;
+#     rustup self update is not repeated if rustup update already checked itself.
 #
-# v6.0.1 değişiklikleri:
-#   • Ruby ön-kontrolü plugins/ altındaki symlink'leri de denetler (brew
-#     Ruby'de rdoc_plugin.rb → Cellar'daki salt-okunur dosya → EACCES).
-#   • Node: volta paketlerinin sürüm değişimi sayılır ("0 güncellendi"
-#     yanıltmasın); kısmi gerekçeleri (engellenen script, hâlâ eski, hata)
-#     birlikte raporlanır.
+# v6.0.1 changes:
+#   • The Ruby pre-check also inspects symlinks under plugins/ (in brew
+#     Ruby, rdoc_plugin.rb → a read-only file in the Cellar → EACCES).
+#   • Node: version changes of Volta packages are counted (so "0 updated" is not
+#     misleading); the partial reasons (blocked script, still outdated, error) are
+#     reported together.
 #
-# v6.0.0 değişiklikleri (v5'e göre):
-#   • DÜZELTME: --dry-run pipx upgrade-all, rustup update, cargo install-update
-#     komutlarını gerçekten çalıştırıyordu.
-#   • DÜZELTME: Ruby "N gem hâlâ eski" sayımı stderr uyarılarını sayıyordu.
-#   • DÜZELTME: MAS_SKIP_IDS ile atlanan uygulama "kaldı" sayılıyordu.
-#   • DÜZELTME: --only doğrulanmıyordu; kilide takılan çalıştırma boş log
-#     bırakıyordu; --json-only stdout'una alt komut çıktısı karışıyordu.
-#   • Kullanım hatası 2 yerine 64 (2 = kısmi). Yeni durum: "planned" (dry-run).
-#   • Volta'nın paketlediği npm sayılmaz; npm allowScripts engeli paket adıyla
-#     raporlanır; pnpm global paket yoksa atlanır; uv tool upgrade --all eklendi.
-#   • yarn/pnpm/uv/npm cache bakımı --maintenance'a taşındı; uv cache prune
-#     zaman aşımlı (MACUPDATE_UV_PRUNE_TIMEOUT, varsayılan 60 sn).
-#   • conda update kaldırıldı; SwiftPM/composer cache silme --aggressive-clean'e.
-#   • --all artık deep-clean içermez; deep-clean onay ister.
-#   • --list-modules, --only a,b; latest.log symlink'i geri geldi.
+# v6.0.0 changes (compared to v5):
+#   • FIX: --dry-run actually ran the pipx upgrade-all, rustup update and cargo install-update
+#     commands.
+#   • FIX: the Ruby "N gems still outdated" count included stderr warnings.
+#   • FIX: an app skipped via MAS_SKIP_IDS was counted as "left over".
+#   • FIX: --only was not validated; a run blocked by the lock left an empty log
+#     behind; subcommand output got mixed into --json-only stdout.
+#   • Usage error is 64 instead of 2 (2 = partial). New status: "planned" (dry-run).
+#   • The npm bundled by Volta is not counted; an npm allowScripts block is reported
+#     with the package name; pnpm is skipped if there are no global packages; uv tool upgrade --all was added.
+#   • yarn/pnpm/uv/npm cache maintenance moved to --maintenance; uv cache prune
+#     has a timeout (MACUPDATE_UV_PRUNE_TIMEOUT, default 60 s).
+#   • conda update removed; SwiftPM/composer cache deletion moved to --aggressive-clean.
+#   • --all no longer includes deep-clean; deep-clean asks for confirmation.
+#   • --list-modules, --only a,b; the latest.log symlink is back.
 # ----------------------------------------------------------------------
 
-# ── Bash 4.3+ gereksinimi ─────────────────────────────────────────────
-# macOS varsayılan /bin/bash 3.2'dir; associative array (declare -A) ve
-# nameref (local -n) desteklemez. Homebrew bash kuruluysa onunla yeniden başlat.
+# ── Bash 4.3+ requirement ─────────────────────────────────────────────
+# macOS's default /bin/bash is 3.2; it does not support associative arrays (declare -A) or
+# namerefs (local -n). If Homebrew bash is installed, relaunch with it.
 if [[ -z "${BASH_VERSINFO:-}" ]] || (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3) )); then
     for _b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
         [[ -x "$_b" ]] && exec "$_b" "$0" "$@"
     done
-    echo "Bu script bash 4.3+ gerektirir (declare -A, local -n). Kur: brew install bash" >&2
+    echo "This script requires bash 4.3+ (declare -A, local -n). Install: brew install bash" >&2
     exit 1
 fi
 
@@ -176,7 +176,7 @@ CONFIG_FILE="${MACUPDATE_CONFIG:-$HOME/.config/macupdate/config.sh}"
 START_TS=$(date +%s)
 JSON_FILE_DEFAULT="$LOG_DIR/macupdate-${RUN_STAMP}.json"
 
-# Flag'ler
+# Flags
 DRY_RUN=0
 REPORT_ONLY=0
 SKIP_SYSTEM=0
@@ -194,7 +194,7 @@ RUN_REPOS=0
 RUN_AUDIT=0
 RUN_INVENTORY=0
 REPOS_DIR="$HOME/projects"
-REPOS_BUCKETS=(public private clones)   # --repos: bu kovaların doğrudan alt depoları
+REPOS_BUCKETS=(public private clones)   # --repos: direct child repositories of these buckets
 REPOS_JOBS="${MACUPDATE_REPOS_JOBS:-4}"
 REPOS_TIMEOUT="${MACUPDATE_REPOS_TIMEOUT:-60}"
 INVENTORY_DIR="${INVENTORY_DIR:-$HOME/system-inventory}"
@@ -225,15 +225,15 @@ REBOOT_REQUIRED=0
 PENDING_UPDATES=0
 HEALTH_SCORE=100
 
-# --greedy ile bile güncellenmeyecek cask'lar. Varsayılan boş; kendi listen için
-# config.sh içine:  GREEDY_EXCLUDE+=(cask-adi baska-cask)
+# Casks that are not updated even with --greedy. Empty by default; for your own list,
+# put this in config.sh:  GREEDY_EXCLUDE+=(cask-name another-cask)
 GREEDY_EXCLUDE=()
 
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export MAS_NO_AUTO_INDEX=1
 export HOMEBREW_NO_ENV_HINTS=1
-# HOMEBREW_NO_REQUIRE_TAP_TRUST bilerek ayarlanmaz: Homebrew 7'de kullanımdan
-# kalktı ve her brew komutunda uyarı basar; üçüncü-taraf tap'ler `brew trust` ile.
+# HOMEBREW_NO_REQUIRE_TAP_TRUST is deliberately not set: it was deprecated in Homebrew 7
+# and prints a warning on every brew command; trust third-party taps with `brew trust`.
 export NONINTERACTIVE=1
 
 # shellcheck source=/dev/null
@@ -266,8 +266,8 @@ declare -A TIMINGS=()
 declare -A MODULE_STATUS_MAP=()
 declare -A MODULE_DETAIL_MAP=()
 
-# Modül kaydı: "grup:ad:fonksiyon" — çalışma sırası, --only doğrulaması ve
-# --list-modules tek kaynaktan beslenir.
+# Module registry: "group:name:function" — the run order, --only validation and
+# --list-modules are all fed from a single source.
 MODULE_REGISTRY=(
     "doctor:doctor:mod_doctor"
     "core:softwareupdate:mod_softwareupdate"
@@ -322,10 +322,10 @@ GROUP_ORDER=(doctor core extended editors deep-clean ollama repos audit inventor
 MODULE_STATUS=""
 MODULE_DETAIL=""
 
-# ── Yardımcı fonksiyonlar ─────────────────────────────────────────────
+# ── Helper functions ──────────────────────────────────────────────────
 log() {
     local text="$*" plain="$*" c
-    # Renk kodları yalnız ekrana gider; log dosyası düz metin kalır.
+    # Color codes only go to the screen; the log file stays plain text.
     if [[ -n "$RESET" ]]; then
         for c in "$BOLD" "$DIM" "$RESET" "$RED" "$GREEN" "$YELLOW" "$BLUE" "$CYAN" "$MAGENTA"; do
             plain=${plain//"$c"/}
@@ -414,8 +414,8 @@ capture_logged() {
     return $rc
 }
 
-# Salt-okunur sorgu: yalnız stdout değişkene alınır (sayım/parse için),
-# stderr (uyarılar) yalnız loga gider. Dry-run'da da çalışır.
+# Read-only query: only stdout is captured into the variable (for counting/parsing),
+# stderr (warnings) only goes to the log. Also runs in dry-run.
 capture_stdout() {
     local __var="$1"; shift
     local tmp rc payload
@@ -428,8 +428,8 @@ capture_stdout() {
     return $rc
 }
 
-# Sistemi değiştiren komut: "$ …" satırını loglar, dry-run'da ÇALIŞTIRMAZ,
-# aksi halde stdout+stderr'i değişkene alır.
+# Command that changes the system: logs the "$ …" line, does NOT RUN it in dry-run,
+# otherwise captures stdout+stderr into the variable.
 run_capture() {
     local __var="$1"; shift
     log "${DIM}\$ $*${RESET}"
@@ -437,10 +437,10 @@ run_capture() {
     capture_logged "$__var" "$@"
 }
 
-# Harici bağımlılıksız zaman aşımı; aşımda 124 döner.
+# Timeout without external dependencies; returns 124 on timeout.
 run_with_timeout() {
     local timeout_s="$1"; shift
-    log "${DIM}\$ $* (zaman aşımı ${timeout_s}s)${RESET}"
+    log "${DIM}\$ $* (timeout ${timeout_s}s)${RESET}"
     (( DRY_RUN == 1 )) && return 0
     "$@" >>"$LOG_FILE" 2>&1 &
     local pid=$! i=0 rc=0
@@ -466,36 +466,36 @@ safe_rm() {
     return 0
 }
 
-# Gerekçe yalnız durum ayrıntısına yazılır; run_module'ün "atlandı" satırı
-# onu zaten gösterir (ayrıca note basmak aynı cümleyi iki kez yazdırıyordu).
+# The reason is only written to the status detail; run_module's "skipped" line
+# already shows it (printing a separate note made the same sentence appear twice).
 skip_module() {
     module_skipped "$1"
     return 99
 }
 
-# confirm MESAJ [Y|N] — evetse 0. Hayırsa nedeni CONFIRM_WHY'a yazar; atlama
-# gerekçesi "tty yok", "yanıt yok" ve "hayır" durumlarını karıştırmasın.
+# confirm MESSAGE [Y|N] — 0 if yes. If not, writes the cause to CONFIRM_WHY so the
+# skip reason does not mix up the "no tty", "no answer" and "no" cases.
 confirm() {
     local msg="$1"; local default="${2:-N}"
-    local prompt="[e/H]" ans rc
-    [[ "$default" == "Y" ]] && prompt="[E/h]"
+    local prompt="[y/N]" ans rc
+    [[ "$default" == "Y" ]] && prompt="[Y/n]"
     CONFIRM_WHY=""
     (( ASSUME_YES == 1 )) && return 0
     if (( DRY_RUN == 1 )); then
-        log "${DIM}[dry-run: $msg $prompt → otomatik iptal]${RESET}"
+        log "${DIM}[dry-run: $msg $prompt → auto-cancelled]${RESET}"
         CONFIRM_WHY="dry-run"; return 1
     fi
     if [[ ! -t 0 ]]; then
         [[ "$default" =~ ^[YyEe]$ ]] && return 0
-        CONFIRM_WHY="tty yok, --yes gerekir"; return 1
+        CONFIRM_WHY="no tty, --yes required"; return 1
     fi
     read -r -t "$CONFIRM_TIMEOUT" -p "$msg $prompt " ans; rc=$?
     if (( rc > 128 )); then
         printf '\n' >&2
-        ans="$default"; CONFIRM_WHY="$CONFIRM_TIMEOUT sn içinde yanıt yok"
+        ans="$default"; CONFIRM_WHY="no answer within ${CONFIRM_TIMEOUT}s"
     else
         [[ -z "$ans" ]] && ans="$default"
-        CONFIRM_WHY="yanıt: hayır"
+        CONFIRM_WHY="answer: no"
     fi
     [[ -e "$LOG_FILE" ]] && printf '? %s %s → %s\n' "$msg" "$prompt" "$ans" >>"$LOG_FILE"
     [[ "$ans" =~ ^[EeYy]$ ]] && { CONFIRM_WHY=""; return 0; }
@@ -517,25 +517,25 @@ run_module() {
         if declare -f "${fn}_report" >/dev/null; then
             "${fn}_report"; rc=$?
             [[ -z "$MODULE_STATUS" ]] && {
-                (( rc == 0 )) && module_reported "raporlandı" || module_failed "rapor sorgusu başarısız (rc=$rc)"
+                (( rc == 0 )) && module_reported "reported" || module_failed "report query failed (rc=$rc)"
             }
         else
-            module_skipped "rapor desteği yok"
-            note "Rapor modu desteklenmiyor"
+            module_skipped "no report support"
+            note "Report mode not supported"
             rc=99
         fi
     else
         "$fn"; rc=$?
         if [[ -z "$MODULE_STATUS" ]]; then
             case $rc in
-                0)  module_completed "tamamlandı" ;;
-                99) module_skipped "atlandı" ;;
+                0)  module_completed "completed" ;;
+                99) module_skipped "skipped" ;;
                 *)  module_failed "rc=$rc" ;;
             esac
         elif (( rc != 0 && rc != 99 )) && [[ "$MODULE_STATUS" != "partial" && "$MODULE_STATUS" != "failed" ]]; then
             module_failed "${MODULE_DETAIL:-rc=$rc}"
         fi
-        # Dry-run'da hiçbir şey değişmediği için "güncellendi/tamam" yanıltıcıdır.
+        # In a dry run nothing changes, so "updated/done" would be misleading.
         if (( DRY_RUN == 1 )) && [[ "$MODULE_STATUS" == "updated" || "$MODULE_STATUS" == "completed" ]]; then
             module_planned "dry-run${MODULE_DETAIL:+ — $MODULE_DETAIL}"
         fi
@@ -546,15 +546,15 @@ run_module() {
     status="$MODULE_STATUS"; detail="$MODULE_DETAIL"
     record_module_result "$name" "$status" "$detail"
     case "$status" in
-        updated)   ok "$name güncellendi (${elapsed}s)${detail:+ — $detail}" ;;
-        current)   ok "$name güncel (${elapsed}s)${detail:+ — $detail}" ;;
-        available) log "${YELLOW}↑${RESET}  $name güncelleme mevcut (${elapsed}s)${detail:+ — $detail}" ;;
-        completed) ok "$name tamam (${elapsed}s)${detail:+ — $detail}" ;;
-        partial)   log "${YELLOW}◐${RESET}  $name kısmi (${elapsed}s)${detail:+ — $detail}" ;;
-        failed)    err "$name hata (${elapsed}s)${detail:+ — $detail}" ;;
-        skipped)   log "${YELLOW}↯${RESET}  $name atlandı (${elapsed}s)${detail:+ — $detail}" ;;
-        reported)  log "${CYAN}≡${RESET}  $name raporlandı (${elapsed}s)${detail:+ — $detail}" ;;
-        planned)   log "${CYAN}○${RESET}  $name planlandı (${elapsed}s)${detail:+ — $detail}" ;;
+        updated)   ok "$name updated (${elapsed}s)${detail:+ — $detail}" ;;
+        current)   ok "$name up to date (${elapsed}s)${detail:+ — $detail}" ;;
+        available) log "${YELLOW}↑${RESET}  $name update available (${elapsed}s)${detail:+ — $detail}" ;;
+        completed) ok "$name done (${elapsed}s)${detail:+ — $detail}" ;;
+        partial)   log "${YELLOW}◐${RESET}  $name partial (${elapsed}s)${detail:+ — $detail}" ;;
+        failed)    err "$name failed (${elapsed}s)${detail:+ — $detail}" ;;
+        skipped)   log "${YELLOW}↯${RESET}  $name skipped (${elapsed}s)${detail:+ — $detail}" ;;
+        reported)  log "${CYAN}≡${RESET}  $name reported (${elapsed}s)${detail:+ — $detail}" ;;
+        planned)   log "${CYAN}○${RESET}  $name planned (${elapsed}s)${detail:+ — $detail}" ;;
     esac
     return 0
 }
@@ -569,12 +569,14 @@ human_kb() {
     fi
 }
 line_count() { awk 'NF{n++} END{print n+0}' <<<"${1:-}"; }
-# join_list a b c → "a, b, c" (kısmi durum gerekçelerinde başarısız komut adları)
+# join_list a b c → "a, b, c" (names of failed commands in partial-status reasons)
 join_list() { local out; printf -v out '%s, ' "$@"; printf '%s' "${out%, }"; }
-# resolve_path YOL — symlink'leri çözülmüş gerçek yol (çözülemezse olduğu gibi)
+# plural N WORD [PLURAL] → "1 WORD" or "N WORDs" (PLURAL replaces the default WORD + "s")
+plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %s' "$1" "${3:-${2}s}"; fi; }
+# resolve_path PATH — real path with symlinks resolved (as given if it cannot be resolved)
 resolve_path() { realpath "$1" 2>/dev/null || printf '%s' "$1"; }
 
-# JSON nesnesinin üst düzey anahtarları (satır başına bir tane)
+# Top-level keys of a JSON object (one per line)
 json_keys() {
     local data="${1:-}"
     [[ -z "$data" ]] && return 0
@@ -591,8 +593,8 @@ if isinstance(d,dict):
     fi
 }
 
-# `npm outdated -g --json` → eski paket adları. Volta altında node imajının
-# paketlediği npm/corepack `npm update -g` ile güncellenemez; sayılmaz.
+# `npm outdated -g --json` → names of outdated packages. Under Volta, the npm/corepack
+# bundled with the node image cannot be updated with `npm update -g`; they are not counted.
 npm_outdated_names() {
     local names
     names=$(json_keys "${1:-}")
@@ -602,12 +604,12 @@ npm_outdated_names() {
     printf '%s' "$names"
 }
 
-# `gem outdated` stdout'unda yalnız "ad (eski < yeni)" satırlarının adları
+# Names from only the "name (old < new)" lines of `gem outdated` stdout
 gem_outdated_names() {
     awk '/^[A-Za-z0-9_.-]+ \([^)]* < [^)]*\)$/ {print $1}' <<<"${1:-}"
 }
 
-# gem_user_outdated OUTDATED SHIPPED — Ruby ile gelmeyen eski gem adları
+# gem_user_outdated OUTDATED SHIPPED — names of outdated gems not bundled with Ruby
 gem_user_outdated() {
     gem_outdated_names "$1" | grep -vxF -f <(printf '%s\n' "${2:-}") || true
 }
@@ -618,7 +620,7 @@ mas_id_skipped() {
     return 1
 }
 
-# ── Modül kaydı yardımcıları ──────────────────────────────────────────
+# ── Module registry helpers ───────────────────────────────────────────
 registry_group_of() {
     local entry g n rest
     for entry in "${MODULE_REGISTRY[@]}"; do
@@ -670,13 +672,13 @@ list_modules() {
 
 usage_error() {
     echo "$1" >&2
-    echo "Yardım: $0 --help" >&2
+    echo "Help: $0 --help" >&2
     exit "$EX_USAGE"
 }
 
 rotate_logs() {
     (( LOG_ROTATE == 1 )) || return 0
-    (( DRY_RUN == 1 )) && return 0    # dry-run hiçbir şey silmez; eski günlükler de kalır
+    (( DRY_RUN == 1 )) && return 0    # dry-run deletes nothing; old logs stay too
     find "$LOG_DIR" -maxdepth 1 -type f \( -name 'macupdate-*.log' -o -name 'macupdate-*.json' \) \
         -mtime "+$LOG_MAX_DAYS" -delete 2>/dev/null || true
     local files extra
@@ -689,7 +691,7 @@ rotate_logs() {
     fi
 }
 
-# ── Argüman parse ─────────────────────────────────────────────────────
+# ── Argument parsing ──────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)       DRY_RUN=1 ;;
@@ -697,7 +699,7 @@ while [[ $# -gt 0 ]]; do
         --doctor)        DOCTOR_ONLY=1; RUN_CORE=0 ;;
         --json)          JSON_MODE=1 ;;
         --json-only)     JSON_MODE=1; JSON_ONLY=1; QUIET=1 ;;
-        --json-file)     [[ -n "${2:-}" && "$2" != -* ]] || usage_error "--json-file yol ister"; JSON_MODE=1; JSON_FILE="$2"; shift ;;
+        --json-file)     [[ -n "${2:-}" && "$2" != -* ]] || usage_error "--json-file requires a path"; JSON_MODE=1; JSON_FILE="$2"; shift ;;
         --quiet)         QUIET=1 ;;
         --notify)        NOTIFY=1 ;;
         --no-notify)     NOTIFY=0 ;;
@@ -728,29 +730,29 @@ while [[ $# -gt 0 ]]; do
             RUN_INVENTORY=1
             if [[ -n "${2:-}" && "$2" != -* ]]; then INVENTORY_DIR="$2"; shift; fi ;;
         --all) RUN_EXTENDED=1; RUN_EDITORS=1; RUN_MAINTENANCE=1 ;;
-        --only) [[ -n "${2:-}" && "$2" != -* ]] || usage_error "--only modül adı ister (bkz. --list-modules)"; ONLY_MODULE="$2"; shift ;;
+        --only) [[ -n "${2:-}" && "$2" != -* ]] || usage_error "--only requires a module name (see --list-modules)"; ONLY_MODULE="$2"; shift ;;
         --list-modules)  LIST_MODULES=1 ;;
         -y|--yes) ASSUME_YES=1 ;;
         --empty-trash|--no-empty-trash)
-            echo "Not: $1 v6'da etkisiz (macupdate çöp kutusunu boşaltmaz)" >&2 ;;
+            echo "Note: $1 has no effect in v6 (macupdate does not empty the trash)" >&2 ;;
         -v|--version) echo "macupdate $VERSION"; exit 0 ;;
         -h|--help)
             sed -n '/^# macupdate —/,/^# -\{10,\}/p' "$0" | sed 's/^# \{0,1\}//; /^-\{10,\}/d'
             exit 0 ;;
-        *) usage_error "Bilinmeyen parametre: $1" ;;
+        *) usage_error "Unknown parameter: $1" ;;
     esac
     shift
 done
 
 if (( LIST_MODULES == 1 )); then list_modules; exit 0; fi
 
-# --only doğrula; seçilen modülün grubu açık değilse kendiliğinden aç
+# Validate --only; if the selected module's group is not enabled, enable it automatically
 if [[ -n "$ONLY_MODULE" ]]; then
     ONLY_MODULE="${ONLY_MODULE// /}"
     IFS=, read -r -a _only_list <<<"$ONLY_MODULE"
     for _m in "${_only_list[@]}"; do
         [[ -z "$_m" ]] && continue
-        _g=$(registry_group_of "$_m") || usage_error "Bilinmeyen modül: $_m (geçerli adlar için --list-modules)"
+        _g=$(registry_group_of "$_m") || usage_error "Unknown module: $_m (see --list-modules for valid names)"
         enable_group "$_g"
     done
     unset _only_list _m _g
@@ -762,22 +764,22 @@ init_config() {
     local dir
     dir=$(dirname "$CONFIG_FILE")
     mkdir -p "$dir"
-    if [[ -e "$CONFIG_FILE" ]] && ! confirm "$CONFIG_FILE üzerine yazılsın mı?" "N"; then
-        echo "İptal edildi: $CONFIG_FILE"
+    if [[ -e "$CONFIG_FILE" ]] && ! confirm "Overwrite $CONFIG_FILE?" "N"; then
+        echo "Cancelled: $CONFIG_FILE"
         exit 0
     fi
     cat >"$CONFIG_FILE" <<'CFG'
-# macupdate v6 yapılandırması
+# macupdate v6 configuration
 GREEDY=0
 NOTIFY=0
 LOG_MAX_DAYS=30
 LOG_MAX_FILES=100
 # UV_PRUNE_TIMEOUT=60
-# GREEDY_EXCLUDE+=(ornek-cask)
+# GREEDY_EXCLUDE+=(example-cask)
 # MAS_SKIP_IDS+=(1569813296)
 CFG
     chmod 600 "$CONFIG_FILE"
-    echo "Oluşturuldu: $CONFIG_FILE"
+    echo "Created: $CONFIG_FILE"
     exit 0
 }
 
@@ -822,23 +824,23 @@ acquire_lock() {
         local old_pid old_started=""
         read -r old_pid <"$LOCK_PID_FILE"
         [[ -r "$LOCK_STARTED_FILE" ]] && read -r old_started <"$LOCK_STARTED_FILE" || true
-        echo "Başka bir macupdate çalışıyor: PID $old_pid${old_started:+, başlangıç $old_started}" >&2
+        echo "Another macupdate is running: PID $old_pid${old_started:+, started $old_started}" >&2
         return "$EX_LOCKED"
     fi
-    rm -rf "$LOCK_DIR" 2>/dev/null || { echo "Bayat kilit temizlenemedi: $LOCK_DIR" >&2; return "$EX_LOCKED"; }
-    mkdir "$LOCK_DIR" 2>/dev/null || { echo "Kilit yeniden oluşturulamadı: $LOCK_DIR" >&2; return "$EX_LOCKED"; }
+    rm -rf "$LOCK_DIR" 2>/dev/null || { echo "Could not clear the stale lock: $LOCK_DIR" >&2; return "$EX_LOCKED"; }
+    mkdir "$LOCK_DIR" 2>/dev/null || { echo "Could not recreate the lock: $LOCK_DIR" >&2; return "$EX_LOCKED"; }
     write_lock_metadata
     STALE_LOCK_CLEARED=1
 }
 
 unlock_stale() {
-    if [[ ! -e "$LOCK_DIR" ]]; then echo "Kilit yok: $LOCK_DIR"; exit 0; fi
+    if [[ ! -e "$LOCK_DIR" ]]; then echo "No lock: $LOCK_DIR"; exit 0; fi
     if lock_is_live; then
         local p; read -r p <"$LOCK_PID_FILE"
-        echo "Kilit canlı bir macupdate sürecine ait (PID $p); silinmedi." >&2
+        echo "The lock belongs to a live macupdate process (PID $p); not deleted." >&2
         exit "$EX_LOCKED"
     fi
-    rm -rf "$LOCK_DIR" && echo "Bayat kilit silindi: $LOCK_DIR"
+    rm -rf "$LOCK_DIR" && echo "Stale lock deleted: $LOCK_DIR"
     exit 0
 }
 
@@ -862,17 +864,17 @@ trap cleanup_all EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-# Log yalnız kilit alındıktan sonra oluşturulur (kilide takılan çalıştırma
-# boş log bırakmasın); döndürme de kilit altında yapılır.
+# The log is only created after the lock is acquired (so a run blocked by the lock
+# does not leave an empty log); rotation also happens under the lock.
 rotate_logs
 touch "$LOG_FILE"
 ln -sfn "$LOG_FILE" "$LOG_DIR/latest.log" 2>/dev/null || true
 
-# ── Başlık ────────────────────────────────────────────────────────────
+# ── Header ────────────────────────────────────────────────────────────
 DISK_FREE_BEFORE=$(disk_free_gb)
 
-# Kutu kenarları sabit iç genişliğe göre çizilir; satır metni boşlukla
-# tamamlanır, uzunsa kırpılır (host adı/sürüm uzunluğu hizayı bozmasın).
+# The box edges are drawn from a fixed inner width; row text is padded with
+# spaces, or truncated if too long (so host name/version length cannot break alignment).
 BOX_WIDTH=58
 box_border() {
     local line
@@ -891,10 +893,10 @@ box_row "  macupdate v${VERSION}    $(date '+%Y-%m-%d %H:%M')"
 box_row "  $(scutil --get ComputerName 2>/dev/null || echo mac)   macOS $(sw_vers -productVersion)   ($(uname -m))"
 box_border ╚ ╝
 
-# Ön kontrol
-[[ "$(uname -s)" == "Darwin" ]] || { err "Bu script yalnız macOS içindir"; exit "$EX_UNAVAILABLE"; }
+# Preflight
+[[ "$(uname -s)" == "Darwin" ]] || { err "This script is for macOS only"; exit "$EX_UNAVAILABLE"; }
 if (( DISK_FREE_BEFORE < 10 )); then
-    warn "Boş disk alanı düşük: ${DISK_FREE_BEFORE} GB"
+    warn "Low free disk space: ${DISK_FREE_BEFORE} GB"
 fi
 
 groups=()
@@ -910,33 +912,33 @@ groups=()
 [[ $RUN_INVENTORY  -eq 1 ]] && groups+=("inventory")
 
 log "Log    : $LOG_FILE"
-log "Disk   : ${DISK_FREE_BEFORE} GB boşta"
-log "Modül  : ${groups[*]}${ONLY_MODULE:+ (yalnız: $ONLY_MODULE)}"
-[[ $REPORT_ONLY -eq 1 ]] && note "RAPOR MODU — güncelleme yapılmayacak"
-[[ $DRY_RUN     -eq 1 ]] && note "DRY-RUN — hiçbir değişiklik yapılmayacak"
-[[ $GREEDY      -eq 1 ]] && note "--greedy aktif (excludes: ${GREEDY_EXCLUDE[*]})"
-[[ $STALE_LOCK_CLEARED -eq 1 ]] && note "Bayat run.lock otomatik temizlendi"
+log "Disk   : ${DISK_FREE_BEFORE} GB free"
+log "Modules: ${groups[*]}${ONLY_MODULE:+ (only: $ONLY_MODULE)}"
+[[ $REPORT_ONLY -eq 1 ]] && note "REPORT MODE — no updates will be made"
+[[ $DRY_RUN     -eq 1 ]] && note "DRY-RUN — no changes will be made"
+[[ $GREEDY      -eq 1 ]] && note "--greedy enabled (excludes: ${GREEDY_EXCLUDE[*]})"
+[[ $STALE_LOCK_CLEARED -eq 1 ]] && note "Stale run.lock cleared automatically"
 
-# sudo yalnız gerçekten gereken iki durumda: sistem güncellemesi kurulumu ve
-# --aggressive-clean ile sistem logu temizliği.
+# sudo only in the two cases that really need it: installing system updates and
+# cleaning system logs with --aggressive-clean.
 NEED_SUDO=0
 if (( DRY_RUN == 0 && REPORT_ONLY == 0 )); then
     (( INSTALL_SYSTEM_UPDATES == 1 && SKIP_SYSTEM == 0 && RUN_CORE == 1 )) && module_selected softwareupdate && NEED_SUDO=1
     (( RUN_DEEP_CLEAN == 1 && AGGRESSIVE_CLEAN == 1 )) && module_selected system-logs && NEED_SUDO=1
 fi
 if (( NEED_SUDO == 1 )); then
-    info "Bu seçimler için sudo parolası gerekebilir..."
-    sudo -v || { err "Sudo alınamadı"; exit 1; }
+    info "These selections may need the sudo password..."
+    sudo -v || { err "Could not get sudo"; exit 1; }
     ( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) 2>/dev/null &
     SUDO_KEEPALIVE_PID=$!
 fi
 
 # ═════════════════════════════════════════════════════════════════════
-# CORE MODÜLLER
+# CORE MODULES
 # ═════════════════════════════════════════════════════════════════════
 
-# softwareupdate --list ekran çıktısı: sabit başlık satırları ve boş satırlar
-# atılır (tam çıktı logda kalır).
+# softwareupdate --list screen output: the fixed header lines and blank lines
+# are dropped (the full output stays in the log).
 softwareupdate_filter() {
     grep -vE '^(Software Update Tool|Finding available software)?[[:space:]]*$' <<<"${1:-}" || true
 }
@@ -947,65 +949,65 @@ mod_softwareupdate() {
     log "${DIM}\$ softwareupdate --list${RESET}"
     capture_logged before softwareupdate --list; rc=$?
     (( QUIET == 0 )) && softwareupdate_filter "$before"
-    (( rc != 0 )) && { module_failed "softwareupdate sorgusu başarısız (rc=$rc)"; return $rc; }
+    (( rc != 0 )) && { module_failed "softwareupdate query failed (rc=$rc)"; return $rc; }
     count=$(grep -c '^\* Label:' <<<"$before" || true)
     PENDING_UPDATES=$count
-    (( count == 0 )) && { module_current "sistem güncel"; return 0; }
+    (( count == 0 )) && { module_current "system up to date"; return 0; }
     has_restart=0; grep -q 'Action: restart' <<<"$before" && has_restart=1
 
     if (( INSTALL_SYSTEM_UPDATES == 0 )); then
-        module_available "$count sistem güncellemesi bekliyor"
-        note "Yüklemek için: ${BOLD}$0 --install-system-updates${RESET}"
+        module_available "$(plural "$count" "system update") pending"
+        note "To install: ${BOLD}$0 --install-system-updates${RESET}"
         return 0
     fi
 
     if (( DRY_RUN == 1 )); then
         sh_run sudo softwareupdate --install --all --verbose
-        module_available "$count sistem güncellemesi kurulacaktı"
+        module_available "$(plural "$count" "system update") would be installed"
         return 0
     fi
-    warn "Sistem güncellemeleri kurulacak; yeniden başlatma gerekebilir"
+    warn "System updates will be installed; a restart may be required"
     sh_run sudo softwareupdate --install --all --verbose; rc=$?
-    (( rc != 0 )) && { module_failed "kurulum başarısız (rc=$rc)"; return $rc; }
+    (( rc != 0 )) && { module_failed "installation failed (rc=$rc)"; return $rc; }
 
     capture_logged after softwareupdate --list || true
     remaining=$(grep -c '^\* Label:' <<<"$after" || true)
     if (( remaining == 0 )); then
-        module_updated "$count güncelleme kuruldu"
+        module_updated "$(plural "$count" update) installed"
     elif grep -q 'Action: restart' <<<"$after" || (( has_restart == 1 )); then
         REBOOT_REQUIRED=1
-        module_partial "güncelleme hazırlandı; yeniden başlatma sonrası doğrulanacak"
+        module_partial "update prepared; will be verified after a restart"
     else
-        module_partial "$remaining güncelleme hâlâ listeleniyor"
+        module_partial "$(plural "$remaining" update) still listed"
     fi
     return 0
 }
 
 mod_mas() {
-    have mas || { skip_module "mas yok (brew install mas)"; return 99; }
+    have mas || { skip_module "mas not found (brew install mas)"; return 99; }
     local before after ids id rc out remaining=0 updated=0 skipped_ids=0 skip_note=""
     local -a targets=()
     log "${DIM}\$ mas outdated${RESET}"
     capture_stdout before mas outdated; rc=$?
     (( QUIET == 0 )) && [[ -n "$before" ]] && printf '%s\n' "$before"
-    (( rc != 0 )) && { module_failed "mas outdated başarısız (rc=$rc)"; return $rc; }
+    (( rc != 0 )) && { module_failed "mas outdated failed (rc=$rc)"; return $rc; }
     ids=$(awk '/^[[:space:]]*[0-9]+[[:space:]]/ {print $1}' <<<"$before")
-    [[ -z "$ids" ]] && { module_current "App Store güncellemesi yok"; return 0; }
+    [[ -z "$ids" ]] && { module_current "no App Store updates"; return 0; }
 
     while read -r id; do
         [[ -z "$id" ]] && continue
         if mas_id_skipped "$id"; then
-            note "MAS ADAM ID $id config ile atlandı"
+            note "MAS ADAM ID $id skipped by config"
             ((skipped_ids+=1)); continue
         fi
         targets+=("$id")
     done <<<"$ids"
-    (( skipped_ids > 0 )) && skip_note="; $skipped_ids uygulama config ile atlandı"
-    (( ${#targets[@]} == 0 )) && { module_current "güncelleme yok${skip_note}"; return 0; }
+    (( skipped_ids > 0 )) && skip_note="; $(plural "$skipped_ids" app) skipped by config"
+    (( ${#targets[@]} == 0 )) && { module_current "no updates${skip_note}"; return 0; }
 
     if (( DRY_RUN == 1 )); then
         for id in "${targets[@]}"; do log "${DIM}\$ mas upgrade $id${RESET}"; done
-        module_available "${#targets[@]} uygulama güncellenecekti${skip_note}"
+        module_available "$(plural "${#targets[@]}" app) would be updated${skip_note}"
         return 0
     fi
 
@@ -1014,7 +1016,7 @@ mod_mas() {
         (( QUIET == 0 )) && [[ -n "$out" ]] && printf '%s\n' "$out"
     done
 
-    # mas çıkış koduna güvenme; listeyi yeniden sorgula
+    # don't trust mas's exit code; query the list again
     capture_stdout after mas outdated || true
     for id in "${targets[@]}"; do
         grep -qE "^[[:space:]]*${id}[[:space:]]" <<<"$after" && ((remaining+=1))
@@ -1022,19 +1024,19 @@ mod_mas() {
     updated=$(( ${#targets[@]} - remaining ))
 
     if (( remaining == 0 )); then
-        module_updated "$updated uygulama güncellendi${skip_note}"
+        module_updated "$(plural "$updated" app) updated${skip_note}"
     elif (( updated > 0 )); then
-        warn "$remaining App Store uygulaması güncellenemedi; App Store'dan elle kontrol edin"
-        module_partial "$updated güncellendi, $remaining kaldı${skip_note}"
+        warn "$(plural "$remaining" "App Store app") could not be updated; check them manually in the App Store"
+        module_partial "$updated updated, $remaining left${skip_note}"
     else
-        warn "$remaining App Store uygulaması mas ile indirilemedi; App Store'dan elle kontrol edin"
-        module_partial "$remaining uygulama bekliyor${skip_note}"
+        warn "$(plural "$remaining" "App Store app") could not be downloaded with mas; check them manually in the App Store"
+        module_partial "$(plural "$remaining" app) pending${skip_note}"
     fi
     return 0
 }
 
-# brew_outdated VAR formula|cask [PINNED] — stdout'tan eski paket adları
-# (PINNED satır listesindeki formula'lar hariç)
+# brew_outdated VAR formula|cask [PINNED] — names of outdated packages from stdout
+# (excluding formulae in the PINNED line list)
 brew_outdated() {
     local __names="" __pinned="${3:-}"
     if [[ "$2" == cask ]]; then
@@ -1050,13 +1052,13 @@ brew_outdated() {
 }
 
 mod_brew() {
-    have brew || { skip_module "brew yok"; return 99; }
+    have brew || { skip_module "brew not found"; return 99; }
     local formulas_before casks_before formulas_after casks_after doctor_out doctor_rc
     local before_count after_count updated_count=0 failed=0 doctor_note="" pinned=""
 
     sh_run brew update || failed=1
     capture_stdout pinned brew list --pinned || true
-    [[ -n "$pinned" ]] && note "Sabitlenmiş (pinned) formula'lar sayılmaz: $(paste -sd' ' - <<<"$pinned")"
+    [[ -n "$pinned" ]] && note "Pinned formulae are not counted: $(paste -sd' ' - <<<"$pinned")"
 
     brew_outdated formulas_before formula "$pinned"
     brew_outdated casks_before cask
@@ -1077,7 +1079,7 @@ mod_brew() {
         if (( ${#cask_array[@]} > 0 )); then
             sh_run brew upgrade --cask "${cask_array[@]}" || failed=1
         else
-            note "--greedy: güncellenecek cask yok"
+            note "--greedy: no casks to update"
         fi
     fi
 
@@ -1088,21 +1090,21 @@ mod_brew() {
         sh_run brew cleanup || failed=1
         local auto_out
         auto_out=$(brew autoremove --dry-run 2>/dev/null || true)
-        [[ -n "$auto_out" ]] && note "brew autoremove adayları silinmedi; --aggressive-clean ile uygulanır"
+        [[ -n "$auto_out" ]] && note "brew autoremove candidates were not removed; applied with --aggressive-clean"
     fi
 
-    # brew doctor salt-okunur; uyarısı bilgi amaçlıdır, durumu etkilemez
+    # brew doctor is read-only; its warning is informational and does not affect the status
     log "${DIM}\$ brew doctor${RESET}"
     capture_logged doctor_out brew doctor; doctor_rc=$?
     if (( doctor_rc != 0 )); then
         (( QUIET == 0 )) && printf '%s\n' "$doctor_out"
-        warn "brew doctor uyarı verdi (durumu etkilemez; ayrıntı logda)"
-        doctor_note="; doctor uyarısı var"
+        warn "brew doctor reported warnings (does not affect the status; details in the log)"
+        doctor_note="; doctor warning present"
     fi
 
     if (( DRY_RUN == 1 )); then
-        if (( before_count > 0 )); then module_available "$before_count paket güncellenecekti${doctor_note}"
-        else module_current "formula ve cask'ler güncel${doctor_note}"; fi
+        if (( before_count > 0 )); then module_available "$(plural "$before_count" package) would be updated${doctor_note}"
+        else module_current "formulae and casks up to date${doctor_note}"; fi
         return 0
     fi
 
@@ -1112,29 +1114,29 @@ mod_brew() {
     (( before_count > after_count )) && updated_count=$((before_count - after_count))
 
     if (( failed == 1 )); then
-        module_partial "bazı Homebrew alt komutları başarısız; $updated_count güncellendi, $after_count kaldı"
+        module_partial "some Homebrew subcommands failed; $updated_count updated, $after_count left"
     elif (( after_count > 0 )); then
-        module_partial "$updated_count güncellendi, $after_count paket kaldı: $(printf '%s\n' "$formulas_after" "$casks_after" | awk 'NF' | paste -sd' ' -)"
+        module_partial "$updated_count updated, $(plural "$after_count" package) left: $(printf '%s\n' "$formulas_after" "$casks_after" | awk 'NF' | paste -sd' ' -)"
     elif (( updated_count > 0 )); then
-        module_updated "$updated_count paket güncellendi${doctor_note}"
+        module_updated "$(plural "$updated_count" package) updated${doctor_note}"
     else
-        module_current "formula ve cask'ler güncel${doctor_note}"
+        module_current "formulae and casks up to date${doctor_note}"
     fi
     return 0
 }
 
-# Volta ile kurulan paketler (ad@sürüm); npm outdated -g bunları görmez.
+# Packages installed with Volta (name@version); npm outdated -g does not see them.
 volta_packages() {
     have volta || return 0
     volta list all --format plain 2>/dev/null | awk '$1=="package" {print $2}' | sort -u
 }
 
-# volta_pending SPECS — yeni sürümü olan volta paketleri: "ad<TAB>kurulu<TAB>son".
-# volta `npm update -g`'yi her pakete `npm update --global <ad>` olarak uygular
-# ve sürüm aynı olsa da paketi yeniden kurar (npm REPLACE); allowScripts
-# uyarıları her koşuda yeniden çıkar. Bu yüzden yalnız `npm view` ile yeni
-# sürümü görülen paket güncellenir. Sorgu başarısızsa son sürüm "?" yazılır ve
-# paket yine güncellenir (eski davranıştan geri kalmasın).
+# volta_pending SPECS — Volta packages with a newer version: "name<TAB>installed<TAB>latest".
+# Volta applies `npm update -g` to every package as `npm update --global <name>`
+# and reinstalls the package even when the version is the same (npm REPLACE); allowScripts
+# warnings come back on every run. So only a package that `npm view` shows a newer
+# version for is updated. If the query fails, the latest version is written as "?" and
+# the package is still updated (so it does not fall behind the old behavior).
 volta_pending() {
     local spec name cur latest
     while IFS= read -r spec; do
@@ -1147,7 +1149,7 @@ volta_pending() {
     done <<<"${1:-}"
 }
 
-# volta_pending çıktısı → "ad kurulu → son, …"
+# volta_pending output → "name installed → latest, …"
 volta_pending_text() {
     awk -F'\t' 'NF {printf "%s%s %s → %s", (n++ ? ", " : ""), $1, $2, $3}' <<<"${1:-}"
 }
@@ -1164,17 +1166,17 @@ mod_node() {
         before_n=$(line_count "$names_before")
         names_after="$names_before"; after_n=$before_n
         have volta && json_keys "$npm_before" | grep -qx npm && \
-            note "volta: paketlenmiş npm 'npm update -g' ile güncellenmez (gerekirse: volta install npm@latest); sayılmadı"
+            note "volta: the bundled npm is not updated by 'npm update -g' (if needed: volta install npm@latest); not counted"
         volta_before=$(volta_packages)
         if have volta; then
             volta_todo=$(volta_pending "$volta_before")
             volta_n=$(line_count "$volta_todo")
             if (( volta_n == 0 )); then
                 skip_npm=1
-                [[ -n "$volta_before" ]] && note "volta paketleri güncel, yeniden kurulmadı: $(paste -sd' ' - <<<"$volta_before")"
+                [[ -n "$volta_before" ]] && note "volta packages up to date, not reinstalled: $(paste -sd' ' - <<<"$volta_before")"
             else
                 while IFS=$'\t' read -r vname _; do npm_cmd+=("$vname"); done <<<"$volta_todo"
-                note "volta paketlerinde yeni sürüm: $(volta_pending_text "$volta_todo")"
+                note "new versions for volta packages: $(volta_pending_text "$volta_todo")"
             fi
         fi
 
@@ -1184,7 +1186,7 @@ mod_node() {
                 grep -E '^(added|removed|changed|npm warn (install-scripts|allow-scripts)|npm ERR!)' <<<"$out" | tail -30 || true
             fi
             blocked_pkgs=$(sed -nE 's/^npm warn (allow-scripts|install-scripts)[[:space:]]+([^[:space:]]+@[^[:space:]]+) \(.*/\2/p' <<<"$out" | sort -u | paste -sd' ' -)
-            (( rc != 0 )) && { warn "npm update -g kısmi hata (rc=$rc)"; failed_cmds+=("npm update -g"); }
+            (( rc != 0 )) && { warn "npm update -g partially failed (rc=$rc)"; failed_cmds+=("npm update -g"); }
             capture_stdout npm_after npm outdated -g --json || true
             names_after=$(npm_outdated_names "$npm_after")
             after_n=$(line_count "$names_after")
@@ -1198,7 +1200,7 @@ mod_node() {
                 fi
                 if [[ -n "$volta_changed" ]]; then
                     changed=$((changed + $(line_count "$volta_changed")))
-                    note "volta paketleri güncellendi: $(paste -sd' ' - <<<"$volta_changed")"
+                    note "volta packages updated: $(paste -sd' ' - <<<"$volta_changed")"
                 fi
             fi
         fi
@@ -1208,14 +1210,14 @@ mod_node() {
         local pnpm_ls
         capture_stdout pnpm_ls pnpm ls -g --depth=0 || true
         if [[ -z "$pnpm_ls" ]] || grep -q 'No global packages' <<<"$pnpm_ls"; then
-            note "pnpm: global paket yok, güncelleme atlandı"
+            note "pnpm: no global packages, update skipped"
         else
             run_capture out pnpm update -g; rc=$?
             if (( rc != 0 )); then
                 if grep -q 'not in PATH' <<<"$out"; then
-                    warn "pnpm global bin dizini PATH'te değil ('pnpm setup' çalıştır)"
+                    warn "pnpm global bin directory is not on PATH (run 'pnpm setup')"
                 else
-                    warn "pnpm global güncelleme başarısız (rc=$rc)"
+                    warn "pnpm global update failed (rc=$rc)"
                 fi
                 failed_cmds+=("pnpm update -g")
             fi
@@ -1228,39 +1230,39 @@ mod_node() {
         if [[ "$yver" == 1.* ]]; then
             sh_run yarn global upgrade || failed_cmds+=("yarn global upgrade")
         else
-            note "yarn $yver: global paket kavramı yok, atlandı"
+            note "yarn $yver: no concept of global packages, skipped"
         fi
     fi
     if have bun; then sh_run bun upgrade || failed_cmds+=("bun upgrade"); did=1; fi
-    (( did == 0 )) && { skip_module "node paket yöneticisi yok"; return 99; }
+    (( did == 0 )) && { skip_module "no node package manager"; return 99; }
 
     if (( DRY_RUN == 1 )); then
-        if (( before_n + volta_n > 0 )); then module_available "$((before_n + volta_n)) npm global paketi güncellenecekti"
-        else module_planned "npm/pnpm/bun komutları gösterildi"; fi
+        if (( before_n + volta_n > 0 )); then module_available "$(plural "$((before_n + volta_n))" "npm global package") would be updated"
+        else module_planned "npm/pnpm/bun commands shown"; fi
         return 0
     fi
 
     if [[ -n "$blocked_pkgs" ]]; then
-        warn "npm allowScripts kurulum script'lerini engelledi: $blocked_pkgs — native modüller çalışmayabilir (npm approve-scripts <paket>)"
-        reasons+=("script'i engellenen: $blocked_pkgs")
+        warn "npm allowScripts blocked install scripts: $blocked_pkgs — native modules may not work (npm approve-scripts <package>)"
+        reasons+=("scripts blocked: $blocked_pkgs")
     fi
-    (( after_n > 0 )) && reasons+=("hâlâ eski: $(paste -sd' ' - <<<"$names_after")")
-    (( ${#failed_cmds[@]} > 0 )) && reasons+=("başarısız: $(join_list "${failed_cmds[@]}")")
+    (( after_n > 0 )) && reasons+=("still outdated: $(paste -sd' ' - <<<"$names_after")")
+    (( ${#failed_cmds[@]} > 0 )) && reasons+=("failed: $(join_list "${failed_cmds[@]}")")
 
     if (( ${#reasons[@]} > 0 )); then
         local joined
         joined=$(printf '%s; ' "${reasons[@]}"); joined="${joined%; }"
-        module_partial "$changed paket güncellendi; $joined"
+        module_partial "$(plural "$changed" package) updated; $joined"
     elif (( changed > 0 )); then
-        module_updated "$changed global paket güncellendi"
+        module_updated "$(plural "$changed" "global package") updated"
     else
-        module_current "global Node paketleri güncel"
+        module_current "global Node packages up to date"
     fi
     return 0
 }
 
-# Yalnız izole araç yöneticileri güncellenir (pipx, uv tool, poetry self).
-# pip3 / brew Python / conda'ya dokunulmaz (PEP 668, kullanıcı kuralı).
+# Only isolated tool managers are updated (pipx, uv tool, poetry self).
+# pip3 / brew Python / conda are never touched (PEP 668, user rule).
 mod_python() {
     local did=0 changed=0 out rc
     local -a failed_cmds=()
@@ -1283,37 +1285,37 @@ mod_python() {
             changed=$((changed + $(grep -c '^Updated ' <<<"$out" || true)))
             (( rc != 0 )) && failed_cmds+=("uv tool upgrade --all")
         else
-            note "uv tool ile kurulu araç yok"
+            note "no tools installed with uv tool"
         fi
     fi
     if have poetry; then
         did=1
-        sh_run poetry self update || { warn "poetry self-update başarısız"; failed_cmds+=("poetry self update"); }
+        sh_run poetry self update || { warn "poetry self-update failed"; failed_cmds+=("poetry self update"); }
     fi
     if have conda; then
-        note "conda'ya dokunulmadı (yalnız rapor): $(conda --version 2>/dev/null || echo '?')"
+        note "conda not touched (report only): $(conda --version 2>/dev/null || echo '?')"
     fi
     if (( AGGRESSIVE_CLEAN == 1 )) && have pip3; then
         sh_run pip3 cache purge || true
     fi
-    (( did == 0 )) && { skip_module "izole Python araç yöneticisi yok (pipx/uv/poetry)"; return 99; }
+    (( did == 0 )) && { skip_module "no isolated Python tool manager (pipx/uv/poetry)"; return 99; }
 
-    if (( DRY_RUN == 1 )); then module_planned "pipx/uv tool/poetry komutları gösterildi"; return 0; fi
-    if (( ${#failed_cmds[@]} > 0 )); then module_partial "$changed araç güncellendi; başarısız: $(join_list "${failed_cmds[@]}")"
-    elif (( changed > 0 )); then module_updated "$changed araç güncellendi"
-    else module_current "yönetilen Python araçları güncel"; fi
+    if (( DRY_RUN == 1 )); then module_planned "pipx/uv tool/poetry commands shown"; return 0; fi
+    if (( ${#failed_cmds[@]} > 0 )); then module_partial "$(plural "$changed" tool) updated; failed: $(join_list "${failed_cmds[@]}")"
+    elif (( changed > 0 )); then module_updated "$(plural "$changed" tool) updated"
+    else module_current "managed Python tools up to date"; fi
     return 0
 }
 
 mod_rust() {
-    have rustup || { skip_module "rustup yok"; return 99; }
+    have rustup || { skip_module "rustup not found"; return 99; }
     local out changed=0 rc
     local -a failed_cmds=()
     run_capture out rustup update; rc=$?
     (( QUIET == 0 )) && [[ -n "$out" ]] && printf '%s\n' "$out"
     grep -qE ' updated - rustc|installed - rustc' <<<"$out" && changed=$((changed+1))
     (( rc != 0 )) && failed_cmds+=("rustup update")
-    # auto-self-update açıksa rustup update kendini zaten denetler
+    # if auto-self-update is on, rustup update already checks itself
     grep -q 'checking for self-update' <<<"$out" || sh_run rustup self update || true
     if have cargo && cargo install-update --version >/dev/null 2>&1; then
         run_capture out cargo install-update -a; rc=$?
@@ -1321,12 +1323,12 @@ mod_rust() {
         grep -q 'Overall updated [1-9]' <<<"$out" && changed=$((changed+1))
         (( rc != 0 )) && failed_cmds+=("cargo install-update -a")
     else
-        note "cargo-update yok (cargo install cargo-update)"
+        note "cargo-update not found (cargo install cargo-update)"
     fi
-    if (( DRY_RUN == 1 )); then module_planned "rustup/cargo komutları gösterildi"; return 0; fi
-    if (( ${#failed_cmds[@]} > 0 )); then module_partial "başarısız: $(join_list "${failed_cmds[@]}")"
-    elif (( changed > 0 )); then module_updated "toolchain veya cargo paketleri güncellendi"
-    else module_current "Rust toolchain ve cargo paketleri güncel"; fi
+    if (( DRY_RUN == 1 )); then module_planned "rustup/cargo commands shown"; return 0; fi
+    if (( ${#failed_cmds[@]} > 0 )); then module_partial "failed: $(join_list "${failed_cmds[@]}")"
+    elif (( changed > 0 )); then module_updated "toolchain or cargo packages updated"
+    else module_current "Rust toolchain and cargo packages up to date"; fi
     return 0
 }
 
@@ -1335,15 +1337,15 @@ ruby_permission_problem() {
     gemdir=$(env -u GEM_HOME -u GEM_PATH "$gem_bin" env gemdir 2>/dev/null) || return 1
     plugin_dir="$gemdir/plugins"
     [[ -d "$plugin_dir" ]] || return 1
-    [[ -w "$plugin_dir" ]] || { printf '%s (dizin yazılamıyor)' "$plugin_dir"; return 0; }
-    # RubyGems plugin dosyalarını yeniden yazar; symlink ise hedefine yazar.
-    # Brew Ruby'de hedef Cellar'daki salt-okunur dosya olabilir (EACCES).
+    [[ -w "$plugin_dir" ]] || { printf '%s (directory not writable)' "$plugin_dir"; return 0; }
+    # RubyGems rewrites plugin files; if one is a symlink, it writes to its target.
+    # In brew Ruby the target can be a read-only file in the Cellar (EACCES).
     while IFS= read -r -d '' p; do
         [[ -w "$p" ]] && continue
         if [[ -L "$p" ]]; then
-            printf '%s → %s (symlink hedefi salt-okunur)' "$p" "$(readlink "$p")"
+            printf '%s → %s (symlink target is read-only)' "$p" "$(readlink "$p")"
         else
-            printf '%s (dosya yazılamıyor)' "$p"
+            printf '%s (file not writable)' "$p"
         fi
         return 0
     done < <(find "$plugin_dir" -maxdepth 1 \( -type f -o -type l \) -print0 2>/dev/null)
@@ -1360,10 +1362,10 @@ ruby_gem_bin() {
     return 1
 }
 
-# Ruby ile gelen gem adları: varsayılan gem'ler ve Ruby'nin kendi gem dizinindeki
-# bundled gem'ler (Gem.dir/Gem.user_dir dışı; brew'da Cellar). Bunlar `brew
-# upgrade ruby` ile gelir; gem update'e verilince io-wait 1.0.0 (yalnız
-# deprecation uyarısı basan sürüm) ve rdoc 7+8 çift yüklemesi oluşmuştu.
+# Names of gems bundled with Ruby: default gems and bundled gems in Ruby's own gem
+# directory (outside Gem.dir/Gem.user_dir; the Cellar under brew). These come with `brew
+# upgrade ruby`; passing them to gem update had installed io-wait 1.0.0 (a version that
+# only prints a deprecation warning) and a double install of rdoc 7+8.
 ruby_shipped_gems() {
     local gem_bin="$1" ruby_bin=ruby
     [[ "$gem_bin" == */* ]] && ruby_bin="${gem_bin%/*}/ruby"
@@ -1374,27 +1376,27 @@ ruby_shipped_gems() {
 mod_ruby() {
     local gem_bin gemdir bad before after changed=0 rc before_n after_n shipped targets skipped
     local -a failed_cmds=() update_args=()
-    gem_bin=$(ruby_gem_bin) || { skip_module "gem yok"; return 99; }
+    gem_bin=$(ruby_gem_bin) || { skip_module "gem not found"; return 99; }
     gemdir=$(env -u GEM_HOME -u GEM_PATH "$gem_bin" env gemdir 2>/dev/null)
     if [[ "$gemdir" == /usr/* || "$gemdir" == /System/* || "$gemdir" == /Library/* || ! -w "$gemdir" ]]; then
-        skip_module "Ruby gem dizini yazılamıyor: $gemdir"; return 99
+        skip_module "Ruby gem directory not writable: $gemdir"; return 99
     fi
     if bad=$(ruby_permission_problem "$gem_bin"); then
-        warn "Ruby plugin yolu yazılamıyor: $bad — sudo/chown yapılmadı; symlink ise hedefin yazılabilir bir kopyasıyla değiştir"
-        module_partial "gem update çalıştırılmadı: $bad"
+        warn "Ruby plugin path not writable: $bad — no sudo/chown done; if it is a symlink, replace it with a writable copy of its target"
+        module_partial "gem update not run: $bad"
         return 0
     fi
 
-    # Sayım yalnız stdout'tan: çift yüklenen rdoc vb. stderr uyarıları sayılmaz.
-    # Ruby ile gelen gem'ler ne güncellenir ne de "hâlâ eski" sayılır.
+    # Count only from stdout: stderr warnings such as the double-loaded rdoc are not counted.
+    # Gems bundled with Ruby are neither updated nor counted as "still outdated".
     capture_stdout before env -u GEM_HOME -u GEM_PATH "$gem_bin" outdated || true
     shipped=$(ruby_shipped_gems "$gem_bin" || true)
     targets=$(gem_user_outdated "$before" "$shipped")
     skipped=$(gem_outdated_names "$before" | grep -xF -f <(printf '%s\n' "$shipped") || true)
     before_n=$(line_count "$targets")
     if [[ -n "$skipped" ]]; then
-        note "Ruby ile gelen $(line_count "$skipped") gem atlandı (brew upgrade ruby ile gelir; adlar logda)"
-        printf 'Ruby ile gelen, atlanan gem: %s\n' "$(paste -sd' ' - <<<"$skipped")" >>"$LOG_FILE"
+        note "Skipped $(plural "$(line_count "$skipped")" gem) bundled with Ruby (they come with brew upgrade ruby; names in the log)"
+        printf 'Skipped gems bundled with Ruby: %s\n' "$(paste -sd' ' - <<<"$skipped")" >>"$LOG_FILE"
     fi
     sh_run_quiet '^(Successfully installed|Gems updated|RubyGems .+ installed|Latest version|ERROR)' \
         env -u GEM_HOME -u GEM_PATH "$gem_bin" update --system --no-document
@@ -1410,8 +1412,8 @@ mod_ruby() {
     rc=$?; (( rc != 0 )) && failed_cmds+=("gem cleanup")
 
     if (( DRY_RUN == 1 )); then
-        if (( before_n > 0 )); then module_available "$before_n gem güncellenecekti"
-        else module_current "RubyGems ve gem'ler güncel"; fi
+        if (( before_n > 0 )); then module_available "$(plural "$before_n" gem) would be updated"
+        else module_current "RubyGems and gems up to date"; fi
         return 0
     fi
 
@@ -1419,75 +1421,75 @@ mod_ruby() {
     after_n=$(line_count "$(gem_user_outdated "$after" "$shipped")")
     changed=$(( before_n - after_n ))
     (( changed < 0 )) && changed=0
-    if (( ${#failed_cmds[@]} > 0 )); then module_partial "$changed gem güncellendi; başarısız: $(join_list "${failed_cmds[@]}")"
-    elif (( after_n > 0 )); then module_partial "$changed gem güncellendi; $after_n gem hâlâ eski"
-    elif (( changed > 0 )); then module_updated "$changed gem güncellendi"
-    else module_current "RubyGems ve gem'ler güncel"; fi
+    if (( ${#failed_cmds[@]} > 0 )); then module_partial "$(plural "$changed" gem) updated; failed: $(join_list "${failed_cmds[@]}")"
+    elif (( after_n > 0 )); then module_partial "$(plural "$changed" gem) updated; $(plural "$after_n" gem) still outdated"
+    elif (( changed > 0 )); then module_updated "$(plural "$changed" gem) updated"
+    else module_current "RubyGems and gems up to date"; fi
     return 0
 }
 
 mod_go() {
-    have go || { skip_module "go yok"; return 99; }
-    (( GO_CLEAN == 0 )) && { skip_module "Go cache temizliği isteğe bağlı (--go-clean)"; return 99; }
-    sh_run go clean -cache || { module_failed "go build cache temizlenemedi"; return 1; }
+    have go || { skip_module "go not found"; return 99; }
+    (( GO_CLEAN == 0 )) && { skip_module "Go cache cleanup is optional (--go-clean)"; return 99; }
+    sh_run go clean -cache || { module_failed "could not clean the go build cache"; return 1; }
     if (( AGGRESSIVE_CLEAN == 1 )); then sh_run go clean -modcache || true; fi
-    module_completed "Go cache temizlendi"
+    module_completed "Go cache cleaned"
 }
 
 mod_docker() {
     [[ $SKIP_DOCKER -eq 1 ]] && { skip_module "--skip-docker"; return 99; }
-    (( DOCKER_PRUNE == 0 )) && { skip_module "Docker prune isteğe bağlı (--docker-prune)"; return 99; }
-    have docker || { skip_module "docker yok"; return 99; }
-    docker info >/dev/null 2>&1 || { skip_module "Docker daemon kapalı"; return 99; }
+    (( DOCKER_PRUNE == 0 )) && { skip_module "Docker prune is optional (--docker-prune)"; return 99; }
+    have docker || { skip_module "docker not found"; return 99; }
+    docker info >/dev/null 2>&1 || { skip_module "Docker daemon not running"; return 99; }
     sh_run docker system df || true
     local args=(system prune -af) failed=0
     if (( DOCKER_PRUNE_VOLUMES == 1 )); then
-        warn "Docker volume temizliği kalıcı verileri silebilir"
-        confirm "Kullanılmayan volume'ler de silinsin mi?" "N" || { skip_module "Volume prune yapılmadı — $CONFIRM_WHY"; return 99; }
+        warn "Docker volume cleanup can delete persistent data"
+        confirm "Delete unused volumes too?" "N" || { skip_module "Volume prune not done — $CONFIRM_WHY"; return 99; }
         args+=(--volumes)
     fi
     sh_run docker "${args[@]}" || failed=1
     if docker buildx version >/dev/null 2>&1; then sh_run docker builder prune -af || failed=1
-    else note "docker buildx bulunamadı; builder prune atlandı"; fi
-    if (( failed == 1 )); then module_partial "bazı Docker temizlikleri başarısız"
-    else module_completed "kullanılmayan Docker verileri temizlendi"; fi
+    else note "docker buildx not found; builder prune skipped"; fi
+    if (( failed == 1 )); then module_partial "some Docker cleanups failed"
+    else module_completed "unused Docker data cleaned"; fi
     return 0
 }
 
-# Bakım (--maintenance): paket yöneticisi cache'lerinin güvenli bakımı.
+# Maintenance (--maintenance): safe upkeep of package manager caches.
 mod_cache() {
     [[ $SKIP_CACHE -eq 1 ]] && { skip_module "--skip-cache"; return 99; }
-    (( RUN_MAINTENANCE == 0 )) && { skip_module "Bakım isteğe bağlı (--maintenance)"; return 99; }
+    (( RUN_MAINTENANCE == 0 )) && { skip_module "Maintenance is optional (--maintenance)"; return 99; }
     local before after uv_rc=0
     before=$(disk_used_kb "$HOME/Library/Caches/Homebrew")
-    info "Güvenli kullanıcı cache bakımı"
+    info "Safe user cache maintenance"
     if have npm; then sh_run npm cache verify || true; fi
     if have uv; then
-        # Çalışan uv süreçleri (ör. uvx ile açılmış MCP sunucuları) cache
-        # kilidini tutar; prune o zaman zaman aşımına kadar boşuna bekler.
+        # Running uv processes (e.g. MCP servers started with uvx) hold the cache
+        # lock; prune would then wait in vain until the timeout.
         local uv_busy
         uv_busy=$(pgrep -x uv 2>/dev/null | wc -l | tr -d ' ')
         if (( uv_busy > 0 )); then
-            note "uv cache prune atlandı: $uv_busy uv süreci çalışıyor (uvx ile açık MCP sunucuları cache kilidini tutar)"
+            note "uv cache prune skipped: uv is running ($(plural "$uv_busy" process processes); MCP servers started with uvx hold the cache lock)"
         else
             run_with_timeout "$UV_PRUNE_TIMEOUT" uv cache prune || uv_rc=$?
             if (( uv_rc == 124 )); then
-                warn "uv cache prune ${UV_PRUNE_TIMEOUT} sn'de bitmedi, zaman aşımı (başka bir uv süreci cache kilidini tutuyor olabilir); atlandı"
+                warn "uv cache prune did not finish within ${UV_PRUNE_TIMEOUT}s, timed out (another uv process may be holding the cache lock); skipped"
             elif (( uv_rc != 0 )); then
-                warn "uv cache prune başarısız (rc=$uv_rc)"
+                warn "uv cache prune failed (rc=$uv_rc)"
             fi
         fi
     fi
     if have pnpm; then sh_run pnpm store prune || true; fi
     if have brew; then sh_run brew cleanup || true; fi
     if (( XCODE_CLEAN == 1 && SKIP_XCODE == 0 )); then
-        note "Xcode DerivedData ve kullanılamayan simülatörler temizleniyor; Archives korunur"
+        note "Cleaning Xcode DerivedData and unavailable simulators; Archives are kept"
         safe_rm "$HOME/Library/Developer/Xcode/DerivedData"/*
         safe_rm "$HOME/Library/Developer/CoreSimulator/Caches"/*
         if have xcrun && xcrun -f simctl >/dev/null 2>&1; then sh_run xcrun simctl delete unavailable || true; fi
     fi
     if (( AGGRESSIVE_CLEAN == 1 )); then
-        warn "Agresif temizlik etkin; yalnız bilinen cache yolları silinecek"
+        warn "Aggressive cleanup enabled; only known cache paths will be deleted"
         if have yarn; then sh_run yarn cache clean || true; fi
         safe_rm "$HOME/Library/Caches/com.apple.dt.Xcode"
         safe_rm "$HOME/Library/Caches/org.swift.swiftpm"
@@ -1495,14 +1497,14 @@ mod_cache() {
     fi
     after=$(disk_used_kb "$HOME/Library/Caches/Homebrew")
     note "Homebrew cache: $(human_kb "$before") → $(human_kb "$after")"
-    if (( after < before )); then module_updated "$(human_kb $((before-after))) temizlendi"
-    else module_completed "cache bakımı tamam"; fi
+    if (( after < before )); then module_updated "$(human_kb $((before-after))) cleaned"
+    else module_completed "cache maintenance done"; fi
     return 0
 }
 
-# brew services list: yalnız "none" olmayan satırlar gösterilir, "error"
-# durumundaki servisler uyarılır (KeepAlive'lı LaunchAgent çökme döngüsünde
-# kalabilir). Özet BREW_SVC_DETAIL'e yazılır.
+# brew services list: only rows that are not "none" are shown, and services in the
+# "error" state are warned about (a LaunchAgent with KeepAlive can get stuck in a crash
+# loop). The summary is written to BREW_SVC_DETAIL.
 brew_services_check() {
     local out rc failed running
     log "${DIM}\$ brew services list${RESET}"
@@ -1513,14 +1515,14 @@ brew_services_check() {
     fi
     failed=$(awk 'NR>1 && $2=="error" {print $1}' <<<"$out" | paste -sd' ' -)
     running=$(awk 'NR>1 && $2=="started" {print $1}' <<<"$out" | paste -sd' ' -)
-    [[ -n "$failed" ]] && warn "brew servisi hata durumunda: $failed — ayrıntı: brew services info <ad>; gerekmiyorsa: brew services stop <ad>"
-    BREW_SVC_DETAIL="çalışan: ${running:-yok}${failed:+; hatalı: $failed}"
+    [[ -n "$failed" ]] && warn "brew service in error state: $failed — details: brew services info <name>; if not needed: brew services stop <name>"
+    BREW_SVC_DETAIL="running: ${running:-none}${failed:+; error: $failed}"
     return 0
 }
 
 mod_brew_services() {
-    have brew || { skip_module "brew yok"; return 99; }
-    brew_services_check || { module_partial "servis listesi alınamadı"; return 0; }
+    have brew || { skip_module "brew not found"; return 99; }
+    brew_services_check || { module_partial "could not get the service list"; return 0; }
     module_completed "$BREW_SVC_DETAIL"
 }
 
@@ -1530,143 +1532,143 @@ mod_brew_services() {
 # ═════════════════════════════════════════════════════════════════════
 
 mod_deno() {
-    have deno || { skip_module "deno yok"; return 99; }
+    have deno || { skip_module "deno not found"; return 99; }
     sh_run deno upgrade || true
 }
 
 mod_flutter() {
-    have flutter || { skip_module "flutter yok"; return 99; }
+    have flutter || { skip_module "flutter not found"; return 99; }
     sh_run flutter upgrade
     sh_run flutter doctor --suppress-analytics || true
     have dart && sh_run dart pub global list || true
 }
 
 mod_haskell() {
-    have ghcup || { skip_module "ghcup yok"; return 99; }
+    have ghcup || { skip_module "ghcup not found"; return 99; }
     sh_run ghcup upgrade || true
     have cabal && sh_run cabal update || true
 }
 
 mod_composer() {
-    have composer || { skip_module "composer yok"; return 99; }
+    have composer || { skip_module "composer not found"; return 99; }
     sh_run composer self-update || true
     sh_run composer global update || true
     if (( AGGRESSIVE_CLEAN == 1 )); then sh_run composer clear-cache || true; fi
 }
 
 mod_asdf() {
-    have asdf || { skip_module "asdf yok"; return 99; }
+    have asdf || { skip_module "asdf not found"; return 99; }
     sh_run asdf plugin update --all || true
-    note "Dil sürümleri elle: asdf install <plugin> latest"
+    note "Language versions are manual: asdf install <plugin> latest"
 }
 
 mod_mise() {
-    have mise || { skip_module "mise yok"; return 99; }
+    have mise || { skip_module "mise not found"; return 99; }
     local -a failed_cmds=()
-    # brew'le kurulu mise kendini güncelleyemez; onu brew upgrade günceller
+    # mise installed with brew cannot update itself; brew upgrade updates it
     if [[ "$(resolve_path "$(command -v mise)")" == /opt/homebrew/* ]]; then
-        note "mise brew ile kurulu; self-update yerine brew upgrade günceller"
+        note "mise is installed with brew; brew upgrade updates it instead of self-update"
     else
         sh_run mise self-update -y || failed_cmds+=("mise self-update")
     fi
     sh_run mise upgrade || failed_cmds+=("mise upgrade")
     sh_run mise plugin update || failed_cmds+=("mise plugin update")
-    if (( ${#failed_cmds[@]} )); then module_partial "başarısız: $(join_list "${failed_cmds[@]}")"
-    else module_completed "self-update, upgrade ve plugin update tamam"; fi
+    if (( ${#failed_cmds[@]} )); then module_partial "failed: $(join_list "${failed_cmds[@]}")"
+    else module_completed "self-update, upgrade and plugin update done"; fi
 }
 
 mod_swift() {
-    have swift || { skip_module "swift yok"; return 99; }
-    (( AGGRESSIVE_CLEAN == 0 )) && { skip_module "SwiftPM cache silme yalnız --aggressive-clean ile"; return 99; }
-    note "Swift package cache temizleniyor"
+    have swift || { skip_module "swift not found"; return 99; }
+    (( AGGRESSIVE_CLEAN == 0 )) && { skip_module "SwiftPM cache deletion only with --aggressive-clean"; return 99; }
+    note "Cleaning the Swift package cache"
     safe_rm "$HOME/Library/Caches/org.swift.swiftpm"
 }
 
 mod_gcloud() {
-    have gcloud || { skip_module "gcloud yok"; return 99; }
-    sh_run gcloud components update --quiet || warn "gcloud update başarısız"
+    have gcloud || { skip_module "gcloud not found"; return 99; }
+    sh_run gcloud components update --quiet || warn "gcloud update failed"
 }
 
-# AWS CLI'yı macupdate güncellemez; çalışıp çalışmadığını ve nasıl kurulduğunu
-# raporlar (brew awscli → brew upgrade; AWS pkg → AWS'nin yükleyicisi).
+# macupdate does not update the AWS CLI; it reports whether it works and how it was
+# installed (brew awscli → brew upgrade; AWS pkg → AWS's installer).
 mod_aws() {
-    have aws || { skip_module "aws yok"; return 99; }
+    have aws || { skip_module "aws not found"; return 99; }
     local out rc path why
     path=$(command -v aws)
     log "${DIM}\$ aws --version${RESET}"
     capture_logged out aws --version; rc=$?
     if (( rc != 0 )); then
         why="rc=$rc"
-        grep -q 'Bad CPU type' <<<"$out" && why="x86_64 ikili, Rosetta yok"
-        warn "AWS CLI çalışmıyor ($path: $why) — Apple Silicon için: brew install awscli"
-        module_partial "aws çalışmıyor: $why"
+        grep -q 'Bad CPU type' <<<"$out" && why="x86_64 binary, no Rosetta"
+        warn "AWS CLI does not run ($path: $why) — for Apple Silicon: brew install awscli"
+        module_partial "aws does not run: $why"
         return 0
     fi
     (( QUIET == 0 )) && printf '%s\n' "$out"
     if have brew && brew list --formula awscli >/dev/null 2>&1; then
-        module_current "brew upgrade ile güncellenir: ${out%% *}"
+        module_current "updated by brew upgrade: ${out%% *}"
     else
-        module_current "brew dışı kurulum ($path), macupdate güncellemez: ${out%% *}"
+        module_current "non-brew install ($path), macupdate does not update it: ${out%% *}"
     fi
 }
 
 mod_azcli() {
-    have az || { skip_module "az yok"; return 99; }
-    sh_run az upgrade --yes || warn "az upgrade başarısız"
+    have az || { skip_module "az not found"; return 99; }
+    sh_run az upgrade --yes || warn "az upgrade failed"
 }
 
 mod_heroku() {
-    have heroku || { skip_module "heroku yok"; return 99; }
+    have heroku || { skip_module "heroku not found"; return 99; }
     sh_run heroku update || true
 }
 
 mod_dotnet() {
-    have dotnet || { skip_module "dotnet yok"; return 99; }
+    have dotnet || { skip_module "dotnet not found"; return 99; }
     sh_run dotnet --version
-    # Global tool'ları listele ve güncelle
+    # List and update global tools
     local tools
     tools=$(dotnet tool list -g 2>/dev/null | tail -n +3 | awk '{print $1}' | grep -v '^$' || true)
     if [[ -z "$tools" ]]; then
-        note "dotnet: global tool yok"
+        note "dotnet: no global tools"
         return 0
     fi
     for t in $tools; do
-        sh_run dotnet tool update -g "$t" || warn "dotnet tool $t güncellenemedi"
+        sh_run dotnet tool update -g "$t" || warn "dotnet tool $t could not be updated"
     done
 }
 
-# pyenv: pyenv-update eklentisi varsa o (kök + eklentiler), yoksa git ile
-# kurulmuş kök; ikisi de yoksa brew kurulumudur ve brew upgrade günceller.
+# pyenv: the pyenv-update plugin if present (root + plugins), otherwise a root installed
+# with git; if neither, it is a brew install and brew upgrade updates it.
 mod_pyenv() {
-    have pyenv || { skip_module "pyenv yok"; return 99; }
+    have pyenv || { skip_module "pyenv not found"; return 99; }
     local root
     if pyenv commands 2>/dev/null | grep -qx update; then
-        sh_run pyenv update || { module_partial "başarısız: pyenv update"; return 0; }
-        module_completed "pyenv update tamam"
+        sh_run pyenv update || { module_partial "failed: pyenv update"; return 0; }
+        module_completed "pyenv update done"
         return 0
     fi
     root=$(pyenv root 2>/dev/null)
     if [[ -n "$root" && -d "$root/.git" ]]; then
-        sh_run git -C "$root" pull --ff-only || { module_partial "başarısız: git pull ($root)"; return 0; }
-        module_completed "pyenv git deposu güncellendi"
+        sh_run git -C "$root" pull --ff-only || { module_partial "failed: git pull ($root)"; return 0; }
+        module_completed "pyenv git repository updated"
         return 0
     fi
-    skip_module "pyenv update eklentisi yok; brew kurulumunu brew upgrade günceller"
+    skip_module "no pyenv update plugin; brew upgrade updates the brew install"
     return 99
 }
 
 mod_krew() {
-    have kubectl || { skip_module "kubectl yok"; return 99; }
-    kubectl krew version >/dev/null 2>&1 || { skip_module "krew yok"; return 99; }
+    have kubectl || { skip_module "kubectl not found"; return 99; }
+    kubectl krew version >/dev/null 2>&1 || { skip_module "krew not found"; return 99; }
     sh_run kubectl krew upgrade
 }
 
 mod_helm() {
-    have helm || { skip_module "helm yok"; return 99; }
+    have helm || { skip_module "helm not found"; return 99; }
     local plugins
     plugins=$(helm plugin list 2>/dev/null | tail -n +2 | awk '{print $1}')
     for p in $plugins; do
-        sh_run helm plugin update "$p" || warn "helm plugin $p başarısız"
+        sh_run helm plugin update "$p" || warn "helm plugin $p failed"
     done
     sh_run helm repo update || true
 }
@@ -1676,10 +1678,10 @@ mod_helm() {
 # ═════════════════════════════════════════════════════════════════════
 
 mod_vscode() {
-    have code || { skip_module "VS Code CLI (code) yok"; return 99; }
-    # Cursor kendi `code` komutunu da kurabilir; aynı eklentiler iki kez kurulmasın
+    have code || { skip_module "VS Code CLI (code) not found"; return 99; }
+    # Cursor can also install its own `code` command; don't install the same extensions twice
     if [[ "$(resolve_path "$(command -v code)")" == */Cursor.app/* ]]; then
-        skip_module "code komutu Cursor'a ait; eklentileri cursor modülü günceller"
+        skip_module "the code command belongs to Cursor; the cursor module updates the extensions"
         return 99
     fi
     local exts count
@@ -1689,13 +1691,13 @@ mod_vscode() {
     for ext in $exts; do
         log "${DIM}\$ code --install-extension $ext --force${RESET}"
         if [[ $DRY_RUN -eq 0 ]]; then
-            code --install-extension "$ext" --force >/dev/null 2>&1 || warn "VS Code: $ext güncellenemedi"
+            code --install-extension "$ext" --force >/dev/null 2>&1 || warn "VS Code: $ext could not be updated"
         fi
     done
 }
 
 mod_cursor() {
-    have cursor || { skip_module "Cursor CLI yok"; return 99; }
+    have cursor || { skip_module "Cursor CLI not found"; return 99; }
     local exts count
     exts=$(cursor --list-extensions 2>/dev/null)
     count=$(echo "$exts" | wc -l | tr -d ' ')
@@ -1709,7 +1711,7 @@ mod_cursor() {
 }
 
 mod_vscode_insiders() {
-    have code-insiders || { skip_module "code-insiders yok"; return 99; }
+    have code-insiders || { skip_module "code-insiders not found"; return 99; }
     local exts count
     exts=$(code-insiders --list-extensions 2>/dev/null)
     count=$(echo "$exts" | wc -l | tr -d ' ')
@@ -1723,7 +1725,7 @@ mod_vscode_insiders() {
 }
 
 mod_windsurf() {
-    have windsurf || { skip_module "windsurf CLI yok"; return 99; }
+    have windsurf || { skip_module "windsurf CLI not found"; return 99; }
     local exts count
     exts=$(windsurf --list-extensions 2>/dev/null)
     count=$(echo "$exts" | wc -l | tr -d ' ')
@@ -1737,19 +1739,19 @@ mod_windsurf() {
 }
 
 mod_neovim() {
-    have nvim || { skip_module "nvim yok"; return 99; }
+    have nvim || { skip_module "nvim not found"; return 99; }
 
     if [[ -d "$HOME/.local/share/nvim/lazy" ]]; then
-        note "lazy.nvim tespit"
-        sh_run nvim --headless "+Lazy! sync" +qa || warn "lazy sync başarısız"
+        note "lazy.nvim detected"
+        sh_run nvim --headless "+Lazy! sync" +qa || warn "lazy sync failed"
     elif [[ -d "$HOME/.local/share/nvim/site/pack/packer" ]]; then
-        note "packer.nvim tespit"
+        note "packer.nvim detected"
         sh_run nvim --headless "+autocmd User PackerComplete qa" +PackerSync || true
     elif [[ -f "$HOME/.local/share/nvim/site/autoload/plug.vim" ]]; then
-        note "vim-plug tespit"
+        note "vim-plug detected"
         sh_run nvim --headless +PlugUpdate +qa || true
     else
-        note "Plugin manager tespit edilemedi"
+        note "No plugin manager detected"
     fi
 
     [[ -d "$HOME/.local/share/nvim/mason" ]] && \
@@ -1758,14 +1760,14 @@ mod_neovim() {
 }
 
 mod_tmux() {
-    [[ -d "$HOME/.tmux/plugins/tpm" ]] || { skip_module "tpm yok"; return 99; }
+    [[ -d "$HOME/.tmux/plugins/tpm" ]] || { skip_module "tpm not found"; return 99; }
     sh_run "$HOME/.tmux/plugins/tpm/bin/update_plugins" all
 }
 
-# oh-my-zsh + custom eklenti/tema depoları. Ekrana yalnız sonuç satırları
-# ("+N commit"); banner ve git çıktısı loga. Eklenti hook'ları çalıştırılmaz.
+# oh-my-zsh + custom plugin/theme repositories. Only result lines go to the screen
+# ("+N commit"); the banner and git output go to the log. Plugin hooks are not run.
 mod_omz() {
-    [[ -d "$HOME/.oh-my-zsh" ]] || { skip_module "oh-my-zsh yok"; return 99; }
+    [[ -d "$HOME/.oh-my-zsh" ]] || { skip_module "oh-my-zsh not found"; return 99; }
     local out d name before after n
     local -a failed_cmds=() updated=()
     run_capture out env DISABLE_UPDATE_PROMPT=true "$HOME/.oh-my-zsh/tools/upgrade.sh" \
@@ -1784,33 +1786,33 @@ mod_omz() {
             after=$(git -C "$d" rev-parse HEAD 2>/dev/null)
             if [[ "$before" != "$after" ]]; then
                 n=$(git -C "$d" rev-list --count "$before..$after" 2>/dev/null || echo "?")
-                log "  ${GREEN}↑${RESET} $name +$n commit"
+                log "  ${GREEN}↑${RESET} $name +$(plural "$n" commit)"
                 updated+=("$name")
             fi
         else
-            log "  ${RED}✗${RESET} $name: git pull --ff-only başarısız (ayrıntı logda)"
+            log "  ${RED}✗${RESET} $name: git pull --ff-only failed (details in the log)"
             failed_cmds+=("git pull $name")
         fi
     done
 
-    (( DRY_RUN == 1 )) && { module_planned "omz ve eklenti güncellemeleri gösterildi"; return 0; }
-    if (( ${#failed_cmds[@]} )); then module_partial "başarısız: $(join_list "${failed_cmds[@]}")"
-    elif (( ${#updated[@]} )); then module_updated "güncellendi: $(join_list "${updated[@]}")"
-    else module_current "oh-my-zsh ve eklentiler güncel"; fi
+    (( DRY_RUN == 1 )) && { module_planned "omz and plugin updates shown"; return 0; }
+    if (( ${#failed_cmds[@]} )); then module_partial "failed: $(join_list "${failed_cmds[@]}")"
+    elif (( ${#updated[@]} )); then module_updated "updated: $(join_list "${updated[@]}")"
+    else module_current "oh-my-zsh and plugins up to date"; fi
 }
 
 mod_fzf() {
-    [[ -d "$HOME/.fzf" ]] || { skip_module "fzf git install'u yok (brew ile yönetiliyor)"; return 99; }
-    sh_run git -C "$HOME/.fzf" pull --ff-only || { module_partial "fzf git pull başarısız"; return 0; }
-    sh_run bash -c 'cd "$1" && ./install --bin' _ "$HOME/.fzf" || { module_partial "fzf install başarısız"; return 0; }
+    [[ -d "$HOME/.fzf" ]] || { skip_module "no fzf git install (managed by brew)"; return 99; }
+    sh_run git -C "$HOME/.fzf" pull --ff-only || { module_partial "fzf git pull failed"; return 0; }
+    sh_run bash -c 'cd "$1" && ./install --bin' _ "$HOME/.fzf" || { module_partial "fzf install failed"; return 0; }
 }
 
 # ═════════════════════════════════════════════════════════════════════
 # DEEP CLEAN
 # ═════════════════════════════════════════════════════════════════════
 
-# Verilen cache yollarının İÇERİĞİNİ siler. Önce boyutları listeler; dry-run'da
-# yalnız gösterir, aksi halde onay ister (tty yoksa --yes olmadan silmez).
+# Deletes the CONTENTS of the given cache paths. Lists the sizes first; in a dry run it
+# only shows them, otherwise it asks for confirmation (without a tty it does not delete unless --yes is given).
 clean_cache_paths() {
     local label="$1"; shift
     local -a hits=()
@@ -1822,25 +1824,25 @@ clean_cache_paths() {
         total_before=$((total_before + kb))
         log "  $(human_kb "$kb")\t$p"
     done
-    (( ${#hits[@]} == 0 )) && { skip_module "$label: temizlenecek yol yok"; return 99; }
+    (( ${#hits[@]} == 0 )) && { skip_module "$label: no paths to clean"; return 99; }
     if (( DRY_RUN == 1 )); then
         for p in "${hits[@]}"; do log "${DIM}\$ rm -rf \"$p\"/*${RESET}"; done
-        module_planned "~$(human_kb "$total_before") silinecekti (${#hits[@]} yol)"
+        module_planned "~$(human_kb "$total_before") would be deleted ($(plural "${#hits[@]}" path))"
         return 0
     fi
-    confirm "$label: ${#hits[@]} yolun içeriği (~$(human_kb "$total_before")) silinsin mi?" "N" \
-        || { skip_module "$label: silinmedi — $CONFIRM_WHY"; return 99; }
+    confirm "$label: delete the contents of $(plural "${#hits[@]}" path) (~$(human_kb "$total_before"))?" "N" \
+        || { skip_module "$label: not deleted — $CONFIRM_WHY"; return 99; }
     for p in "${hits[@]}"; do
         log "${DIM}\$ rm -rf \"$p\"/*${RESET}"
         rm -rf "${p:?}"/* 2>/dev/null || true
         total_after=$((total_after + $(disk_used_kb "$p")))
     done
-    module_updated "$(human_kb "$total_before") → $(human_kb "$total_after") (kurtarılan: $(human_kb $((total_before - total_after))))"
+    module_updated "$(human_kb "$total_before") → $(human_kb "$total_after") (freed: $(human_kb $((total_before - total_after))))"
     return 0
 }
 
 mod_browser_cache() {
-    info "Tarayıcı cache'leri (sadece Cache; profil/cookie korunur)"
+    info "Browser caches (Cache only; profiles/cookies are kept)"
     local -a paths=(
         "$HOME/Library/Caches/com.apple.Safari"
         "$HOME/Library/Safari/Favicon Cache"
@@ -1857,15 +1859,15 @@ mod_browser_cache() {
         "$HOME/Library/Caches/Firefox"
     )
     local d
-    # Firefox cache2 — profil altında aranır
+    # Firefox cache2 — looked up under the profile
     while IFS= read -r d; do
         [[ -n "$d" ]] && paths+=("$d")
     done < <(find "$HOME/Library/Application Support/Firefox/Profiles" -maxdepth 2 -name cache2 -type d 2>/dev/null)
-    clean_cache_paths "Tarayıcı cache" "${paths[@]}"
+    clean_cache_paths "Browser cache" "${paths[@]}"
 }
 
 mod_app_cache() {
-    info "Uygulama cache'leri"
+    info "App caches"
     local -a paths=(
         "$HOME/Library/Application Support/Slack/Cache"
         "$HOME/Library/Application Support/Slack/Code Cache"
@@ -1887,57 +1889,57 @@ mod_app_cache() {
         "$HOME/Library/Application Support/Adobe/Common/Media Cache"
         "$HOME/Library/Application Support/Adobe/Common/Media Cache Files"
         "$HOME/Library/Caches/JetBrains"
-        # Xcode CodingAssistant bilerek yok: Agents/* indirilmiş ajanlar,
-        # codex/ ve ClaudeAgentConfig/ ajanların ayar/oturum dizinleri; cache değil.
+        # Xcode CodingAssistant is deliberately absent: Agents/* are downloaded agents,
+        # codex/ and ClaudeAgentConfig/ are the agents' settings/session directories; not caches.
     )
-    clean_cache_paths "Uygulama cache" "${paths[@]}"
+    clean_cache_paths "App cache" "${paths[@]}"
 }
 
 mod_mail_downloads() {
     local mail_dir="$HOME/Library/Containers/com.apple.mail/Data/Library/Mail Downloads"
-    [[ ! -d "$mail_dir" ]] && { skip_module "Mail downloads yok"; return 99; }
+    [[ ! -d "$mail_dir" ]] && { skip_module "no Mail downloads"; return 99; }
     local kb; kb=$(disk_used_kb "$mail_dir")
-    (( kb == 0 )) && { skip_module "Mail downloads boş"; return 99; }
+    (( kb == 0 )) && { skip_module "Mail downloads empty"; return 99; }
 
-    info "Mail indirmeleri: $(human_kb $kb)"
-    confirm "Mail indirmeleri (~$(human_kb $kb)) silinsin mi?" "N" \
-        || { skip_module "Mail indirmeleri silinmedi — $CONFIRM_WHY"; return 99; }
+    info "Mail downloads: $(human_kb $kb)"
+    confirm "Delete Mail downloads (~$(human_kb $kb))?" "N" \
+        || { skip_module "Mail downloads not deleted — $CONFIRM_WHY"; return 99; }
     safe_rm "$mail_dir"/*
-    module_completed "Mail indirmeleri temizlendi (~$(human_kb $kb))"
+    module_completed "Mail downloads cleaned (~$(human_kb $kb))"
 }
 
 mod_ios_backups() {
     local backup_dir="$HOME/Library/Application Support/MobileSync/Backup"
-    [[ ! -d "$backup_dir" ]] && { skip_module "iOS backup yok"; return 99; }
+    [[ ! -d "$backup_dir" ]] && { skip_module "no iOS backups"; return 99; }
     local kb; kb=$(disk_used_kb "$backup_dir")
-    (( kb == 0 )) && { skip_module "iOS backup boş"; return 99; }
+    (( kb == 0 )) && { skip_module "iOS backups empty"; return 99; }
 
-    info "iOS yedekleri: $(human_kb $kb) (otomatik silinmiyor)"
+    info "iOS backups: $(human_kb $kb) (not deleted automatically)"
     local listing
     listing=$(find "$backup_dir" -maxdepth 1 -mindepth 1 -type d -exec ls -lad {} + 2>/dev/null || true)
     [[ -n "$listing" ]] && log "$listing"
-    note "Manuel: Finder Cmd+Shift+G → $backup_dir"
+    note "Manually: Finder Cmd+Shift+G → $backup_dir"
 }
 
 mod_system_logs() {
-    [[ $AGGRESSIVE_CLEAN -eq 0 ]] && { skip_module "Sistem log temizliği yalnız --aggressive-clean ile"; return 99; }
-    info "Eski sıkıştırılmış sistem logları temizleniyor"
+    [[ $AGGRESSIVE_CLEAN -eq 0 ]] && { skip_module "System log cleanup only with --aggressive-clean"; return 99; }
+    info "Cleaning old compressed system logs"
     sh_run sudo find /var/log -type f -name '*.gz' -mtime +30 -delete || true
     sh_run sudo find /Library/Logs/DiagnosticReports -type f -mtime +30 -delete || true
 }
 
 # ═════════════════════════════════════════════════════════════════════
-# AUDIT — Sistem denetimi (sadece rapor, hiçbir şey değiştirmez)
+# AUDIT — System audit (report only, changes nothing)
 # ═════════════════════════════════════════════════════════════════════
 
 mod_audit_unmanaged() {
-    info "Brew cask ve App Store dışında kalan /Applications uygulamaları"
-    info "(bunlar manuel güncellenmek zorunda)"
+    info "/Applications apps outside Brew casks and the App Store"
+    info "(these have to be updated manually)"
 
     local apps_dir="/Applications"
-    [[ ! -d "$apps_dir" ]] && { skip_module "/Applications yok"; return 99; }
+    [[ ! -d "$apps_dir" ]] && { skip_module "/Applications not found"; return 99; }
 
-    # Cask ile yönetilen app adlarını topla
+    # Collect the app names managed by casks
     local -a cask_apps=()
     if have brew; then
         while IFS= read -r cask; do
@@ -1949,22 +1951,22 @@ mod_audit_unmanaged() {
         done < <(brew list --cask 2>/dev/null)
     fi
 
-    # App Store (mas) tarafından yönetilenler
+    # Apps managed by the App Store (mas)
     local -a mas_apps=()
     if have mas; then
         while IFS= read -r line; do
-            # Format: "ID AppName (version)" — ad middle kısım
+            # Format: "ID AppName (version)" — the name is the middle part
             local name; name=$(echo "$line" | sed -E 's/^[0-9]+ +//' | sed -E 's/ +\([0-9.]+\)$//')
             [[ -n "$name" ]] && mas_apps+=("${name}.app")
         done < <(mas list 2>/dev/null)
     fi
 
-    # /Applications altındaki tüm .app'leri tara
+    # Scan all .app bundles under /Applications
     local count=0
-    log "\n${BOLD}Manuel yönetim gerektirenler:${RESET}"
+    log "\n${BOLD}Needing manual management:${RESET}"
     while IFS= read -r app; do
         local name; name=$(basename "$app")
-        # Cask veya mas listesinde var mı?
+        # Is it in the cask or mas list?
         local managed=0
         for ca in "${cask_apps[@]}"; do [[ "$ca" == "$name" ]] && { managed=1; break; }; done
         [[ $managed -eq 0 ]] && for ma in "${mas_apps[@]}"; do [[ "$ma" == "$name" ]] && { managed=1; break; }; done
@@ -1976,18 +1978,18 @@ mod_audit_unmanaged() {
         fi
     done < <(find "$apps_dir" -maxdepth 1 -name "*.app" -type d 2>/dev/null | sort)
 
-    note "Toplam $count uygulama manuel güncelleme gerektiriyor"
-    note "İpucu: ${BOLD}Latest.app${RESET} veya ${BOLD}Pearcleaner${RESET} ile kontrol et"
+    note "Total: $(plural "$count" app) needing manual updates"
+    note "Tip: check with ${BOLD}Latest.app${RESET} or ${BOLD}Pearcleaner${RESET}"
 }
 
 mod_audit_broken_casks() {
-    info "Bozuk cask'ler (App dosyası kayıp)"
-    have brew || { skip_module "brew yok"; return 99; }
+    info "Broken casks (app file missing)"
+    have brew || { skip_module "brew not found"; return 99; }
 
     local broken=0
     while IFS= read -r cask; do
         [[ -z "$cask" ]] && continue
-        # Cask'in yüklediği app adını bul
+        # Find the app name the cask installs
         local app_name
         app_name=$(brew info --json=v2 --cask "$cask" 2>/dev/null | \
                    python3 -c "import sys, json; d=json.load(sys.stdin); apps=[a for c in d['casks'] for a in c.get('artifacts',[]) for a in (a.get('app',[]) if isinstance(a,dict) else [])]; print(apps[0] if apps else '')" 2>/dev/null)
@@ -1995,23 +1997,23 @@ mod_audit_broken_casks() {
         [[ -z "$app_name" ]] && continue
 
         if [[ ! -e "/Applications/$app_name" && ! -e "$HOME/Applications/$app_name" ]]; then
-            log "  ${RED}✗${RESET} $cask → $app_name (dosya kayıp)"
+            log "  ${RED}✗${RESET} $cask → $app_name (file missing)"
             ((broken++))
         fi
     done < <(brew list --cask 2>/dev/null)
 
     if (( broken > 0 )); then
-        warn "$broken bozuk cask bulundu"
-        note "Düzeltmek için her biri için: ${BOLD}brew uninstall --cask --force <ad> && brew install --cask <ad>${RESET}"
+        warn "$(plural "$broken" "broken cask") found"
+        note "To fix, for each one: ${BOLD}brew uninstall --cask --force <name> && brew install --cask <name>${RESET}"
     else
-        ok "Tüm cask'ler sağlam"
+        ok "All casks intact"
     fi
 }
 
 mod_audit_duplicates() {
-    info "Kopya / bozuk uygulama dosyaları"
+    info "Duplicate / broken app files"
     local -a patterns=(
-        "*.app arması"         # Türkçe "armor" suffix
+        "*.app arması"         # Turkish "armor" suffix
         "*.app arması 2"
         "*.app arması 3"
         "* 2.app"              # Finder duplicate
@@ -2030,21 +2032,21 @@ mod_audit_duplicates() {
     done
 
     if (( found > 0 )); then
-        warn "$found kopya/bozuk dosya bulundu (disk yeri boşa harcıyor)"
-        note "İncele sonra sil: ${BOLD}rm -rf \"/Applications/<dosya>\"${RESET}"
+        warn "$(plural "$found" "duplicate/broken file") found (wasting disk space)"
+        note "Review, then delete: ${BOLD}rm -rf \"/Applications/<file>\"${RESET}"
     else
-        ok "Kopya bulunamadı"
+        ok "No duplicates found"
     fi
 }
 
 mod_audit_orphan_formulae() {
-    info "Yalnız kalmış brew formulae (hiçbir şey bağımlı değil)"
-    have brew || { skip_module "brew yok"; return 99; }
-    # leaves = kimsenin dependency'si değil; leaves ∩ manuel-kurulanlar
+    info "Orphaned brew formulae (nothing depends on them)"
+    have brew || { skip_module "brew not found"; return 99; }
+    # leaves = not a dependency of anything; leaves ∩ manually installed
     local orphans; orphans=$(brew leaves)
     local count; count=$(echo "$orphans" | wc -l | tr -d ' ')
-    note "Toplam $count leaf formula (bunların çoğu senin manuel kurulumların)"
-    note "Kullanmadıklarını tespit için: ${BOLD}brew autoremove --dry-run${RESET}"
+    note "$(plural "$count" "leaf formula" "leaf formulae") in total (most of them are your manual installs)"
+    note "To find the ones you don't use: ${BOLD}brew autoremove --dry-run${RESET}"
 }
 
 # ═════════════════════════════════════════════════════════════════════
@@ -2052,19 +2054,19 @@ mod_audit_orphan_formulae() {
 # ═════════════════════════════════════════════════════════════════════
 
 mod_ollama() {
-    have ollama || { skip_module "ollama yok"; return 99; }
-    ollama list >/dev/null 2>&1 || { skip_module "Ollama daemon kapalı"; return 99; }
+    have ollama || { skip_module "ollama not found"; return 99; }
+    ollama list >/dev/null 2>&1 || { skip_module "Ollama daemon not running"; return 99; }
 
-    info "Yüklü Ollama modelleri:"
+    info "Installed Ollama models:"
     sh_run ollama list
 
-    note "Tüm modeller güncellenecek (her biri GB olabilir)"
-    confirm "Devam?" "N" || { skip_module "Ollama modelleri güncellenmedi — $CONFIRM_WHY"; return 99; }
+    note "All models will be updated (each can be several GB)"
+    confirm "Continue?" "N" || { skip_module "Ollama models not updated — $CONFIRM_WHY"; return 99; }
 
     local models; models=$(ollama list 2>/dev/null | tail -n +2 | awk '{print $1}')
     for m in $models; do
         info "Pulling: $m"
-        sh_run ollama pull "$m" || warn "$m güncellenemedi"
+        sh_run ollama pull "$m" || warn "$m could not be updated"
     done
 }
 
@@ -2072,10 +2074,10 @@ mod_ollama() {
 # GIT REPOS
 # ═════════════════════════════════════════════════════════════════════
 
-# repos_discover DİZİN — DİZİN altında REPOS_BUCKETS kovaları varsa yalnız
-# onların doğrudan alt dizinlerindeki depolar; yoksa DİZİN'in doğrudan alt
-# depoları (DİZİN'in kendisi depoysa o). İç içe klonlar ve worktree'ler
-# (.git'i dosya olanlar) kapsam dışı.
+# repos_discover DIR — if DIR has REPOS_BUCKETS buckets, only the repositories in their
+# direct subdirectories; otherwise DIR's direct child repositories (DIR itself if it
+# is a repository). Nested clones and worktrees
+# (whose .git is a file) are out of scope.
 repos_discover() {
     local dir="$1" b d found=0
     for b in "${REPOS_BUCKETS[@]}"; do
@@ -2090,9 +2092,9 @@ repos_discover() {
     return 0
 }
 
-# repo_state DEPO — ağa çıkmadan: ok | no-remote | detached | no-upstream | dirty
-# (izlenen dosyada değişiklik = dirty; yalnız izlenmeyen dosya engel değil,
-# git onların üzerine yazacak bir birleştirmeyi zaten reddeder)
+# repo_state REPO — without going to the network: ok | no-remote | detached | no-upstream | dirty
+# (a change in a tracked file = dirty; untracked files alone are not a blocker,
+# git already refuses a merge that would overwrite them)
 repo_state() {
     local r="$1"
     [[ -n "$(git -C "$r" remote 2>/dev/null)" ]] || { echo no-remote; return; }
@@ -2103,9 +2105,9 @@ repo_state() {
     echo ok
 }
 
-# repo_fetch DEPO ÇIKTI — etkileşimsiz, zaman aşımlı `git fetch --all --prune`.
-# Arka planda paralel çalışır: dönüş kodu ÇIKTI'ya, git çıktısı ÇIKTI.log'a.
-# Şifre/onay istemi beklemez (GIT_TERMINAL_PROMPT=0, ssh BatchMode).
+# repo_fetch REPO OUT — non-interactive `git fetch --all --prune` with a timeout.
+# Runs in parallel in the background: the exit code goes to OUT, git output to OUT.log.
+# Does not wait for password/confirmation prompts (GIT_TERMINAL_PROMPT=0, ssh BatchMode).
 repo_fetch() {
     local r="$1" out="$2" pid i=0 rc=0
     GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15" \
@@ -2116,7 +2118,7 @@ repo_fetch() {
             pkill -TERM -P "$pid" 2>/dev/null
             kill -TERM "$pid" 2>/dev/null
             wait "$pid" 2>/dev/null
-            echo "zaman aşımı (${REPOS_TIMEOUT} sn)" >>"$out.log"
+            echo "timed out (${REPOS_TIMEOUT}s)" >>"$out.log"
             echo 124 >"$out"
             return 0
         fi
@@ -2127,8 +2129,8 @@ repo_fetch() {
     echo "$rc" >"$out"
 }
 
-# repos_by_group DEPO... — kova başına tek satır: "  kova (n): ad ad …"
-# (sıra korunur; kovasız depolar REPOS_DIR adıyla gruplanır)
+# repos_by_group REPO... — one line per bucket: "  bucket (n): name name …"
+# (order is kept; repositories without a bucket are grouped under the REPOS_DIR name)
 repos_by_group() {
     local r rel grp prev="" line="" n=0
     for r in "$@"; do
@@ -2141,16 +2143,16 @@ repos_by_group() {
     return 0
 }
 
-# --repos: depoları fetch eder, yalnız fast-forward ile günceller. Rebase,
-# merge commit, stash, reset yok; depo hook'ları çalıştırılmaz.
+# --repos: fetches the repositories and updates them by fast-forward only. No rebase,
+# merge commit, stash or reset; repository hooks are not run.
 mod_repos() {
-    have git || { skip_module "git yok"; return 99; }
-    [[ -d "$REPOS_DIR" ]] || { skip_module "$REPOS_DIR yok"; return 99; }
+    have git || { skip_module "git not found"; return 99; }
+    [[ -d "$REPOS_DIR" ]] || { skip_module "$REPOS_DIR not found"; return 99; }
     local r name i p running ahead behind tmpd why gone_note=""
     local -a repos=() todo=() pids=() updated=() problems=() parts=() gone=()
     local -a skip_dirty=() skip_noup=() skip_detached=() skip_noremote=()
     mapfile -t repos < <(repos_discover "$REPOS_DIR")
-    (( ${#repos[@]} == 0 )) && { skip_module "$REPOS_DIR altında depo yok"; return 99; }
+    (( ${#repos[@]} == 0 )) && { skip_module "no repositories under $REPOS_DIR"; return 99; }
 
     for r in "${repos[@]}"; do
         name="${r#"$REPOS_DIR"/}"
@@ -2162,31 +2164,31 @@ mod_repos() {
             *)           skip_noremote+=("$name") ;;
         esac
     done
-    info "Git depoları: ${#repos[@]} (${REPOS_DIR/#$HOME/\~}); ${#todo[@]} tanesi fetch + ff-only"
-    (( ${#skip_dirty[@]} ))    && parts+=("${#skip_dirty[@]} yerel değişiklikli")
-    (( ${#skip_noup[@]} ))     && parts+=("${#skip_noup[@]} upstream'siz")
+    info "Git repositories: ${#repos[@]} (${REPOS_DIR/#$HOME/\~}); fetch + ff-only for ${#todo[@]}"
+    (( ${#skip_dirty[@]} ))    && parts+=("${#skip_dirty[@]} with local changes")
+    (( ${#skip_noup[@]} ))     && parts+=("${#skip_noup[@]} without upstream")
     (( ${#skip_detached[@]} )) && parts+=("${#skip_detached[@]} detached HEAD")
-    (( ${#skip_noremote[@]} )) && parts+=("${#skip_noremote[@]} remote'suz")
+    (( ${#skip_noremote[@]} )) && parts+=("${#skip_noremote[@]} without remote")
     if (( ${#parts[@]} )); then
-        note "Dokunulmadı: $(join_list "${parts[@]}") (adlar logda)"
+        note "Not touched: $(join_list "${parts[@]}") (names in the log)"
         {
-            (( ${#skip_dirty[@]} ))    && printf 'repos — yerel değişiklikli: %s\n' "$(join_list "${skip_dirty[@]}")"
-            (( ${#skip_noup[@]} ))     && printf "repos — upstream'siz: %s\n" "$(join_list "${skip_noup[@]}")"
+            (( ${#skip_dirty[@]} ))    && printf 'repos — with local changes: %s\n' "$(join_list "${skip_dirty[@]}")"
+            (( ${#skip_noup[@]} ))     && printf "repos — without upstream: %s\n" "$(join_list "${skip_noup[@]}")"
             (( ${#skip_detached[@]} )) && printf 'repos — detached HEAD: %s\n' "$(join_list "${skip_detached[@]}")"
-            (( ${#skip_noremote[@]} )) && printf "repos — remote'suz: %s\n" "$(join_list "${skip_noremote[@]}")"
+            (( ${#skip_noremote[@]} )) && printf "repos — without remote: %s\n" "$(join_list "${skip_noremote[@]}")"
         } >>"$LOG_FILE"
     fi
-    (( ${#todo[@]} == 0 )) && { module_current "güncellenecek depo yok"; return 0; }
+    (( ${#todo[@]} == 0 )) && { module_current "no repositories to update"; return 0; }
 
     if (( DRY_RUN == 1 )); then
-        log "${DIM}\$ git fetch --all --prune && git merge --ff-only @{u}  (${#todo[@]} depo)${RESET}"
+        log "${DIM}\$ git fetch --all --prune && git merge --ff-only @{u}  ($(plural "${#todo[@]}" repository repositories))${RESET}"
         repos_by_group "${todo[@]}"
-        module_planned "${#todo[@]} depo fetch + ff-only edilecekti"
+        module_planned "$(plural "${#todo[@]}" repository repositories) would get fetch + ff-only"
         return 0
     fi
 
-    tmpd=$(mktemp -d "${TMPDIR:-/tmp}/macupdate-repos.XXXXXX") || { module_failed "geçici dizin açılamadı"; return 1; }
-    log "${DIM}\$ git fetch --all --prune  (${#todo[@]} depo, ${REPOS_JOBS} paralel, depo başı ${REPOS_TIMEOUT} sn)${RESET}"
+    tmpd=$(mktemp -d "${TMPDIR:-/tmp}/macupdate-repos.XXXXXX") || { module_failed "could not create a temporary directory"; return 1; }
+    log "${DIM}\$ git fetch --all --prune  ($(plural "${#todo[@]}" repository repositories), ${REPOS_JOBS} in parallel, ${REPOS_TIMEOUT}s per repository)${RESET}"
     for i in "${!todo[@]}"; do
         while :; do
             running=0
@@ -2206,12 +2208,12 @@ mod_repos() {
             cat "$tmpd/$i.log" >>"$LOG_FILE"
         fi
         if [[ "$(cat "$tmpd/$i" 2>/dev/null)" != 0 ]]; then
-            why=$(grep -m1 -E '^(fatal|error):|zaman aşımı' "$tmpd/$i.log" 2>/dev/null || tail -n 1 "$tmpd/$i.log" 2>/dev/null)
-            log "  ${RED}✗${RESET} $name: fetch başarısız${why:+ — $why}"
+            why=$(grep -m1 -E '^(fatal|error):|^timed out \(' "$tmpd/$i.log" 2>/dev/null || tail -n 1 "$tmpd/$i.log" 2>/dev/null)
+            log "  ${RED}✗${RESET} $name: fetch failed${why:+ — $why}"
             problems+=("$name (fetch)")
             continue
         fi
-        # fetch --prune silinen uzak dalın izini kaldırır; "güncel" sayılmasın
+        # fetch --prune removes the trace of a deleted remote branch; don't count it as "up to date"
         if ! git -C "$r" rev-parse --verify -q '@{u}' >/dev/null 2>&1; then
             gone+=("$name")
             continue
@@ -2220,39 +2222,39 @@ mod_repos() {
         ahead=$(git -C "$r" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
         (( behind == 0 )) && continue
         if (( ahead > 0 )); then
-            log "  ${YELLOW}⇅${RESET} $name: ayrışmış (yerel +$ahead, uzak +$behind commit) — elle birleştir"
-            problems+=("$name (ayrışmış)")
+            log "  ${YELLOW}⇅${RESET} $name: diverged (local +$ahead, remote +$(plural "$behind" commit)) — merge manually"
+            problems+=("$name (diverged)")
             continue
         fi
         if git -C "$r" -c core.hooksPath=/dev/null merge --ff-only --quiet '@{u}' >>"$LOG_FILE" 2>&1; then
-            log "  ${GREEN}↑${RESET} $name +$behind commit"
+            log "  ${GREEN}↑${RESET} $name +$(plural "$behind" commit)"
             updated+=("$name")
         else
-            log "  ${RED}✗${RESET} $name: ff-only birleştirilemedi (ayrıntı logda)"
+            log "  ${RED}✗${RESET} $name: could not merge with ff-only (details in the log)"
             problems+=("$name (merge)")
         fi
     done
     rm -rf "$tmpd"
 
     if (( ${#gone[@]} )); then
-        note "Dalın upstream'i silinmiş (PR birleşip uzak dal silinmiş olabilir), dokunulmadı: $(join_list "${gone[@]}")"
-        gone_note="; ${#gone[@]} depoda upstream silinmiş"
+        note "Branch upstream deleted (a PR may have been merged and the remote branch deleted), not touched: $(join_list "${gone[@]}")"
+        gone_note="; upstream deleted in $(plural "${#gone[@]}" repository repositories)"
     fi
     if (( ${#problems[@]} > 0 )); then
-        module_partial "${#updated[@]} depo güncellendi; sorunlu: $(join_list "${problems[@]}")${gone_note}"
+        module_partial "$(plural "${#updated[@]}" repository repositories) updated; with problems: $(join_list "${problems[@]}")${gone_note}"
     elif (( ${#updated[@]} > 0 )); then
-        module_updated "${#updated[@]} depo güncellendi${gone_note}"
+        module_updated "$(plural "${#updated[@]}" repository repositories) updated${gone_note}"
     else
-        module_current "$(( ${#todo[@]} - ${#gone[@]} )) depo güncel${gone_note}"
+        module_current "$(plural "$(( ${#todo[@]} - ${#gone[@]} ))" repository repositories) up to date${gone_note}"
     fi
     return 0
 }
 
 # ═════════════════════════════════════════════════════════════════════
-# INVENTORY — Kurulu her şeyin tarihli snapshot'ı (+ önceki ile diff)
+# INVENTORY — Dated snapshot of everything installed (+ diff against the previous one)
 # ═════════════════════════════════════════════════════════════════════
 
-# İki snapshot'ın normalize manifest'lerini karşılaştır
+# Compare the normalized manifests of two snapshots
 _inv_diff() {
     local prev="$1" cur="$2"
     [[ -f "$prev/manifest.txt" && -f "$cur/manifest.txt" ]] || return 0
@@ -2261,10 +2263,10 @@ _inv_diff() {
     removed=$(comm -23 "$prev/manifest.txt" "$cur/manifest.txt" || true)
 
     if [[ -z "$added" && -z "$removed" ]]; then
-        ok "Değişiklik yok ($(basename "$prev") ile aynı)"
+        ok "No changes (same as $(basename "$prev"))"
         return 0
     fi
-    log "\n${BOLD}Değişiklikler ($(basename "$prev") → şimdi):${RESET}"
+    log "\n${BOLD}Changes ($(basename "$prev") → now):${RESET}"
     while IFS= read -r l; do [[ -n "$l" ]] && log "  ${GREEN}+ $l${RESET}"; done <<< "$added"
     while IFS= read -r l; do [[ -n "$l" ]] && log "  ${RED}- $l${RESET}"; done <<< "$removed"
 }
@@ -2274,17 +2276,17 @@ mod_inventory() {
     stamp=$(date +%Y%m%d-%H%M%S)
     out="$INVENTORY_DIR/$stamp"
 
-    info "Envanter klasörü: $out"
+    info "Inventory folder: $out"
     if [[ $DRY_RUN -eq 1 ]]; then
-        note "dry-run: envanter yazılmayacak"
+        note "dry-run: inventory will not be written"
         return 0
     fi
-    mkdir -p "$out" || { skip_module "Klasör oluşturulamadı: $out"; return 99; }
+    mkdir -p "$out" || { skip_module "Could not create folder: $out"; return 99; }
 
-    # ── Tam dökümler (insan-okur + arşiv) ────────────────────────────
+    # ── Full dumps (human-readable + archive) ────────────────────────
     if have brew; then
         brew bundle dump --describe --file="$out/Brewfile" --force >/dev/null 2>&1 \
-            && ok "Brewfile (yeniden kurulabilir: brew bundle install)"
+            && ok "Brewfile (reinstall with: brew bundle install)"
         brew leaves --installed-on-request > "$out/brew-manual.txt" 2>/dev/null
         brew list --formula                > "$out/brew-formulae.txt" 2>/dev/null
         brew list --cask                   > "$out/brew-casks.txt" 2>/dev/null
@@ -2307,7 +2309,7 @@ mod_inventory() {
     have code     && code --list-extensions         > "$out/vscode-ext.txt" 2>/dev/null
     have cursor   && cursor --list-extensions        > "$out/cursor-ext.txt" 2>/dev/null
 
-    # GUI app'ler — isim + versiyon (Info.plist; system_profiler -json bazen boş döner)
+    # GUI apps — name + version (Info.plist; system_profiler -json sometimes returns empty)
     {
         for _appdir in /Applications "$HOME/Applications"; do
             [[ -d "$_appdir" ]] || continue
@@ -2326,7 +2328,7 @@ mod_inventory() {
     { sw_vers; echo; uname -a; echo; system_profiler SPHardwareDataType SPSoftwareDataType; } \
         > "$out/system.txt" 2>/dev/null
 
-    # ── Normalize manifest (versiyon yok) — diff için tek kaynak ──────
+    # ── Normalized manifest (no versions) — single source for diffs ───
     {
         have brew && brew leaves --installed-on-request 2>/dev/null | sed 's/^/brew:  /'
         have brew && brew list --cask 2>/dev/null                    | sed 's/^/cask:  /'
@@ -2339,44 +2341,44 @@ mod_inventory() {
     } 2>/dev/null | sort -u > "$out/manifest.txt"
 
     local n; n=$(wc -l < "$out/manifest.txt" | tr -d ' ')
-    ok "Envanter alındı — $n kalem · $out"
+    ok "Inventory taken — $(plural "$n" item) · $out"
 
-    # 'latest' symlink (kolay erişim)
+    # 'latest' symlink (easy access)
     ln -sfn "$out" "$INVENTORY_DIR/latest" 2>/dev/null
 
-    # ── Önceki snapshot ile diff ─────────────────────────────────────
+    # ── Diff against the previous snapshot ───────────────────────────
     local prev
     prev=$(find "$INVENTORY_DIR" -maxdepth 1 -mindepth 1 -type d ! -name "$stamp" 2>/dev/null \
            | sort | tail -1)
     if [[ -n "$prev" ]]; then
         _inv_diff "$prev" "$out"
     else
-        note "İlk snapshot — karşılaştırma için sonraki çalıştırmayı bekle"
+        note "First snapshot — wait for the next run to compare"
     fi
-    note "Git ile versiyonlamak istersen: cd $INVENTORY_DIR && git init && git add -A && git commit"
+    note "If you want to version it with Git: cd $INVENTORY_DIR && git init && git add -A && git commit"
     return 0
 }
 
 mod_doctor() {
     local issues=0 checks=0 bad gem_bin
-    ((checks+=1)); [[ "$(uname -s)" == "Darwin" ]] || { warn "macOS değil"; ((issues+=1)); }
-    ((checks+=1)); (( $(disk_free_gb) >= 10 )) || { warn "Disk alanı 10 GB altında"; ((issues+=1)); }
-    ((checks+=1)); xcode-select -p >/dev/null 2>&1 || { warn "Command Line Tools seçili değil"; ((issues+=1)); }
+    ((checks+=1)); [[ "$(uname -s)" == "Darwin" ]] || { warn "not macOS"; ((issues+=1)); }
+    ((checks+=1)); (( $(disk_free_gb) >= 10 )) || { warn "Disk space below 10 GB"; ((issues+=1)); }
+    ((checks+=1)); xcode-select -p >/dev/null 2>&1 || { warn "Command Line Tools not selected"; ((issues+=1)); }
     if have brew; then
-        ((checks+=1)); brew doctor >>"$LOG_FILE" 2>&1 || { warn "brew doctor uyarı verdi"; ((issues+=1)); }
+        ((checks+=1)); brew doctor >>"$LOG_FILE" 2>&1 || { warn "brew doctor reported warnings"; ((issues+=1)); }
     fi
-    # 'cache' kontrolü cache'te çöp toplar (değiştirir), 'versions' ise volta
-    # altında yalnız sürüm önerisidir; ikisi de çalıştırılmaz.
-    if have npm; then ((checks+=1)); npm doctor connection registry environment permissions >>"$LOG_FILE" 2>&1 || { warn "npm doctor uyarı verdi (ayrıntı logda)"; ((issues+=1)); }; fi
+    # The 'cache' check garbage-collects the cache (changes it), and 'versions' is only
+    # a version suggestion under Volta; neither is run.
+    if have npm; then ((checks+=1)); npm doctor connection registry environment permissions >>"$LOG_FILE" 2>&1 || { warn "npm doctor reported warnings (details in the log)"; ((issues+=1)); }; fi
     if have ruby || have gem; then
         gem_bin=$(ruby_gem_bin) || gem_bin="gem"
-        ((checks+=1)); if bad=$(ruby_permission_problem "$gem_bin"); then warn "Ruby yazma izni sorunu: $bad"; ((issues+=1)); fi
+        ((checks+=1)); if bad=$(ruby_permission_problem "$gem_bin"); then warn "Ruby write permission problem: $bad"; ((issues+=1)); fi
     fi
     if have docker; then
-        ((checks+=1)); docker info >>"$LOG_FILE" 2>&1 || note "Docker kurulu fakat daemon kapalı"
+        ((checks+=1)); docker info >>"$LOG_FILE" 2>&1 || note "Docker is installed but the daemon is not running"
     fi
-    if (( issues == 0 )); then module_current "$checks kontrol temiz"
-    else module_partial "$issues/$checks kontrolde sorun"; fi
+    if (( issues == 0 )); then module_current "$(plural "$checks" check) clean"
+    else module_partial "problems in $issues/$checks checks"; fi
     return 0
 }
 
@@ -2384,28 +2386,28 @@ mod_doctor() {
 mod_doctor_report() { mod_doctor; }
 
 # ═════════════════════════════════════════════════════════════════════
-# RAPOR FONKSİYONLARI
+# REPORT FUNCTIONS
 # ═════════════════════════════════════════════════════════════════════
 
 mod_brew_report() {
-    have brew || { module_skipped "brew yok"; return 99; }
+    have brew || { module_skipped "brew not found"; return 99; }
     local f c fc cc
     capture_stdout f brew outdated --formula --quiet || true
     capture_stdout c brew outdated --cask --greedy --quiet || true
     fc=$(line_count "$f"); cc=$(line_count "$c")
-    log "Brew formulae outdated (${fc}):"; [[ -n "$f" ]] && log "$f" || log "  yok"
-    log "Brew cask outdated --greedy (${cc}):"; [[ -n "$c" ]] && log "$c" || log "  yok"
-    module_reported "$((fc+cc)) paket güncellemesi"
+    log "Brew formulae outdated (${fc}):"; [[ -n "$f" ]] && log "$f" || log "  none"
+    log "Brew cask outdated --greedy (${cc}):"; [[ -n "$c" ]] && log "$c" || log "  none"
+    module_reported "$(plural "$((fc+cc))" "package update")"
 }
 
 mod_mas_report() {
-    have mas || { module_skipped "mas yok"; return 99; }
+    have mas || { module_skipped "mas not found"; return 99; }
     local out rc count
     capture_logged out mas outdated; rc=$?
     (( QUIET == 0 )) && printf '%s\n' "$out"
-    (( rc != 0 )) && { module_failed "mas sorgusu başarısız"; return $rc; }
+    (( rc != 0 )) && { module_failed "mas query failed"; return $rc; }
     count=$(awk '/^[[:space:]]*[0-9]+[[:space:]]/{n++} END{print n+0}' <<<"$out")
-    module_reported "$count App Store güncellemesi"
+    module_reported "$(plural "$count" "App Store update")"
 }
 
 mod_softwareupdate_report() {
@@ -2413,34 +2415,34 @@ mod_softwareupdate_report() {
     local out rc count
     capture_logged out softwareupdate --list; rc=$?
     (( QUIET == 0 )) && softwareupdate_filter "$out"
-    (( rc != 0 )) && { module_failed "softwareupdate sorgusu başarısız"; return $rc; }
+    (( rc != 0 )) && { module_failed "softwareupdate query failed"; return $rc; }
     count=$(grep -c '^\* Label:' <<<"$out" || true)
     PENDING_UPDATES=$count
-    module_reported "$count sistem güncellemesi"
+    module_reported "$(plural "$count" "system update")"
 }
 
 mod_node_report() {
     local did=0 out count=0 volta_todo
     if have npm; then
         capture_logged out npm outdated -g || true
-        log "npm global outdated:"; [[ -n "$out" ]] && log "$out" || log "  yok"
+        log "npm global outdated:"; [[ -n "$out" ]] && log "$out" || log "  none"
         capture_stdout out npm outdated -g --json || true
         count=$((count + $(line_count "$(npm_outdated_names "$out")"))); did=1
         if have volta; then
             volta_todo=$(volta_pending "$(volta_packages)")
-            log "volta paketleri:"
+            log "volta packages:"
             if [[ -n "$volta_todo" ]]; then
                 log "$(awk -F'\t' 'NF {printf "  %s %s → %s\n", $1, $2, $3}' <<<"$volta_todo")"
-                # sürümü sorgulanamayan ("?") paket güncelleme sayılmaz
+                # a package whose version could not be queried ("?") is not counted as an update
                 count=$((count + $(awk -F'\t' 'NF && $3 != "?" {n++} END {print n+0}' <<<"$volta_todo")))
             else
-                log "  güncel"
+                log "  up to date"
             fi
         fi
     fi
-    if have pnpm; then capture_logged out pnpm outdated -g || true; log "pnpm global outdated:"; [[ -n "$out" ]] && log "$out" || log "  yok"; did=1; fi
-    (( did == 0 )) && { module_skipped "Node paket yöneticisi yok"; return 99; }
-    module_reported "$count npm global güncellemesi"
+    if have pnpm; then capture_logged out pnpm outdated -g || true; log "pnpm global outdated:"; [[ -n "$out" ]] && log "$out" || log "  none"; did=1; fi
+    (( did == 0 )) && { module_skipped "no Node package manager"; return 99; }
+    module_reported "$(plural "$count" "npm global update")"
 }
 
 mod_python_report() {
@@ -2452,45 +2454,45 @@ mod_python_report() {
     fi
     have poetry && { log "Poetry: $(poetry --version 2>/dev/null)"; did=1; }
     have uv && { log "uv: $(uv --version 2>/dev/null)"; did=1; }
-    (( did == 0 )) && { module_skipped "Python araç yöneticisi yok"; return 99; }
-    module_reported "Python araçları listelendi"
+    (( did == 0 )) && { module_skipped "no Python tool manager"; return 99; }
+    module_reported "Python tools listed"
 }
 
 mod_rust_report() {
-    have rustup || { module_skipped "rustup yok"; return 99; }
+    have rustup || { module_skipped "rustup not found"; return 99; }
     local out
     capture_logged out rustup check || true; log "$out"
     if have cargo && cargo install-update --version >/dev/null 2>&1; then
         if cargo install-update --help 2>&1 | grep -q -- '--dry-run'; then capture_logged out cargo install-update -a --dry-run || true; log "$out"; fi
     fi
-    module_reported "Rust toolchain kontrol edildi"
+    module_reported "Rust toolchain checked"
 }
 
 mod_ruby_report() {
     local gem_bin out count bad
-    gem_bin=$(ruby_gem_bin) || { module_skipped "gem yok"; return 99; }
+    gem_bin=$(ruby_gem_bin) || { module_skipped "gem not found"; return 99; }
     capture_stdout out env -u GEM_HOME -u GEM_PATH "$gem_bin" outdated || true
-    log "Ruby gems outdated:"; [[ -n "$out" ]] && log "$out" || log "  yok"
+    log "Ruby gems outdated:"; [[ -n "$out" ]] && log "$out" || log "  none"
     count=$(line_count "$(gem_user_outdated "$out" "$(ruby_shipped_gems "$gem_bin" || true)")")
-    if bad=$(ruby_permission_problem "$gem_bin"); then warn "Ruby yazma izni sorunu: $bad"; fi
-    module_reported "$count gem güncellemesi"
+    if bad=$(ruby_permission_problem "$gem_bin"); then warn "Ruby write permission problem: $bad"; fi
+    module_reported "$(plural "$count" "gem update")"
 }
 
 mod_go_report() {
-    have go || { module_skipped "go yok"; return 99; }
+    have go || { module_skipped "go not found"; return 99; }
     log "$(go version 2>/dev/null)"
     log "Go build cache: $(human_kb "$(disk_used_kb "$(go env GOCACHE 2>/dev/null)")")"
     log "Go module cache: $(human_kb "$(disk_used_kb "$(go env GOMODCACHE 2>/dev/null)")")"
     have gup && { local out; capture_logged out gup check || true; log "$out"; }
-    module_reported "Go sürümü ve cache raporlandı"
+    module_reported "Go version and cache reported"
 }
 
 mod_docker_report() {
     [[ $SKIP_DOCKER -eq 1 ]] && { module_skipped "--skip-docker"; return 99; }
-    have docker || { module_skipped "docker yok"; return 99; }
-    docker info >/dev/null 2>&1 || { module_skipped "Docker daemon kapalı"; return 99; }
+    have docker || { module_skipped "docker not found"; return 99; }
+    docker info >/dev/null 2>&1 || { module_skipped "Docker daemon not running"; return 99; }
     sh_run docker system df || true
-    module_reported "Docker disk kullanımı"
+    module_reported "Docker disk usage"
 }
 
 mod_cache_report() {
@@ -2498,18 +2500,18 @@ mod_cache_report() {
     log "npm cache      : $(human_kb "$(disk_used_kb "$HOME/.npm/_cacache")")"
     log "uv cache       : $(human_kb "$(disk_used_kb "$HOME/.cache/uv")")"
     log "Xcode Derived  : $(human_kb "$(disk_used_kb "$HOME/Library/Developer/Xcode/DerivedData")")"
-    module_reported "cache boyutları"
+    module_reported "cache sizes"
 }
 
 mod_brew_services_report() {
-    have brew || { module_skipped "brew yok"; return 99; }
-    brew_services_check || { module_failed "servis listesi alınamadı"; return 1; }
+    have brew || { module_skipped "brew not found"; return 99; }
+    brew_services_check || { module_failed "could not get the service list"; return 1; }
     module_reported "$BREW_SVC_DETAIL"
 }
 
 
 # ═════════════════════════════════════════════════════════════════════
-# ÇALIŞTIR
+# RUN
 # ═════════════════════════════════════════════════════════════════════
 
 for _grp in "${GROUP_ORDER[@]}"; do
@@ -2522,7 +2524,7 @@ done
 unset _grp _entry _g _name _fn
 
 # ═════════════════════════════════════════════════════════════════════
-# ÖZET / JSON / BİLDİRİM
+# SUMMARY / JSON / NOTIFICATION
 # ═════════════════════════════════════════════════════════════════════
 END_TS=$(date +%s)
 ELAPSED=$((END_TS - START_TS))
@@ -2604,17 +2606,17 @@ write_json_summary() {
 
 calculate_health
 compute_exit_code
-log "\n${BOLD}${MAGENTA}════════════════════ ÖZET ════════════════════${RESET}"
-log "Süre    : ${MIN}dk ${SEC}sn"
+log "\n${BOLD}${MAGENTA}═══════════════════ SUMMARY ══════════════════${RESET}"
+log "Duration: ${MIN}m ${SEC}s"
 if (( DRY_RUN == 1 )); then log "Disk    : ${DISK_FREE_BEFORE} GB (dry-run)"
-elif (( REPORT_ONLY == 1 )); then log "Disk    : ${DISK_FREE_AFTER} GB (rapor)"
+elif (( REPORT_ONLY == 1 )); then log "Disk    : ${DISK_FREE_AFTER} GB (report)"
 else
     log "Disk    : ${DISK_FREE_BEFORE} GB → ${DISK_FREE_AFTER} GB"
-    (( DISK_DELTA > 0 )) && log "          ${GREEN}+${DISK_DELTA} GB boş alan${RESET}"
-    (( DISK_DELTA < 0 )) && log "          ${YELLOW}${DISK_DELTA} GB (indirme/kurulum)${RESET}"
+    (( DISK_DELTA > 0 )) && log "          ${GREEN}+${DISK_DELTA} GB free space${RESET}"
+    (( DISK_DELTA < 0 )) && log "          ${YELLOW}${DISK_DELTA} GB (downloads/installs)${RESET}"
 fi
-log "Sağlık  : ${HEALTH_SCORE}/100"
-(( REBOOT_REQUIRED == 1 )) && log "Yeniden başlatma: ${YELLOW}gerekli${RESET}"
+log "Health  : ${HEALTH_SCORE}/100"
+(( REBOOT_REQUIRED == 1 )) && log "Restart : ${YELLOW}required${RESET}"
 
 if (( DRY_RUN == 0 && ${#TIMINGS[@]} > 0 )); then
     local_slow=""
@@ -2622,24 +2624,24 @@ if (( DRY_RUN == 0 && ${#TIMINGS[@]} > 0 )); then
         (( ${TIMINGS[$k]} >= 2 )) && local_slow+="${TIMINGS[$k]} $k\n"
     done
     if [[ -n "$local_slow" ]]; then
-        log "\n${BOLD}En yavaş modüller:${RESET}"
+        log "\n${BOLD}Slowest modules:${RESET}"
         while read -r t n; do [[ -n "$n" ]] && log "$(printf '  %3ss  %s' "$t" "$n")"; done < <(printf '%b' "$local_slow" | sort -rn | head -5)
     fi
 fi
 
 log ""
-log "${GREEN}Güncellendi (${#UPDATED[@]}):${RESET} ${UPDATED[*]:-yok}"
-log "${GREEN}Güncel      (${#CURRENT[@]}):${RESET} ${CURRENT[*]:-yok}"
-log "${YELLOW}Mevcut      (${#AVAILABLE[@]}):${RESET} ${AVAILABLE[*]:-yok}"
-log "${CYAN}Tamamlandı  (${#COMPLETED[@]}):${RESET} ${COMPLETED[*]:-yok}"
-log "${YELLOW}Kısmi       (${#PARTIALS[@]}):${RESET} ${PARTIALS[*]:-yok}"
-(( REPORT_ONLY == 1 )) && log "${CYAN}Raporlandı  (${#REPORTED[@]}):${RESET} ${REPORTED[*]:-yok}"
-(( DRY_RUN == 1 )) && log "${CYAN}Planlandı   (${#PLANNED[@]}):${RESET} ${PLANNED[*]:-yok}"
-log "${YELLOW}Atlandı     (${#SKIPPED[@]}):${RESET} ${SKIPPED[*]:-yok}"
-log "${RED}Hata        (${#FAILURES[@]}):${RESET} ${FAILURES[*]:-yok}"
+log "${GREEN}Updated     (${#UPDATED[@]}):${RESET} ${UPDATED[*]:-none}"
+log "${GREEN}Up to date  (${#CURRENT[@]}):${RESET} ${CURRENT[*]:-none}"
+log "${YELLOW}Available   (${#AVAILABLE[@]}):${RESET} ${AVAILABLE[*]:-none}"
+log "${CYAN}Completed   (${#COMPLETED[@]}):${RESET} ${COMPLETED[*]:-none}"
+log "${YELLOW}Partial     (${#PARTIALS[@]}):${RESET} ${PARTIALS[*]:-none}"
+(( REPORT_ONLY == 1 )) && log "${CYAN}Reported    (${#REPORTED[@]}):${RESET} ${REPORTED[*]:-none}"
+(( DRY_RUN == 1 )) && log "${CYAN}Planned     (${#PLANNED[@]}):${RESET} ${PLANNED[*]:-none}"
+log "${YELLOW}Skipped     (${#SKIPPED[@]}):${RESET} ${SKIPPED[*]:-none}"
+log "${RED}Failed      (${#FAILURES[@]}):${RESET} ${FAILURES[*]:-none}"
 
 if (( ${#WARNINGS[@]} > 0 )); then
-    log "\n${YELLOW}Uyarılar (${#WARNINGS[@]}):${RESET}"
+    log "\n${YELLOW}Warnings (${#WARNINGS[@]}):${RESET}"
     for w in "${WARNINGS[@]}"; do log "  • $w"; done
 fi
 
@@ -2651,7 +2653,7 @@ fi
 
 if (( NOTIFY == 1 && DRY_RUN == 0 )) && have osascript; then
     title="macupdate v$VERSION"
-    body="Sağlık $HEALTH_SCORE/100 · ${#UPDATED[@]} güncellendi · ${#FAILURES[@]} hata · ${MIN}dk ${SEC}sn"
+    body="Health $HEALTH_SCORE/100 · ${#UPDATED[@]} updated · ${#FAILURES[@]} failed · ${MIN}m ${SEC}s"
     osascript -e "display notification \"$body\" with title \"$title\"" >/dev/null 2>&1 || true
 fi
 

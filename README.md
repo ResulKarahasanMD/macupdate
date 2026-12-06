@@ -3,83 +3,83 @@
 One command that updates and maintains a macOS developer machine: system updates, Mac App Store,
 Homebrew, language toolchains (Node, Python, Rust, Ruby, Go and more), editors, optional cleanup,
 and a health report. A single Bash script with a real `--dry-run`, per-module status, JSON output
-and conservative defaults. Messages and the rest of this README are in Turkish.
+and conservative defaults.
 
-## Ne yapar
+## What it does
 
-Tek bir Bash betiği. Modüller gruplara ayrılır; varsayılan çalıştırma yalnız `core` grubunu koşar.
+A single Bash script. Modules are split into groups; a default run only runs the `core` group.
 
-| Grup | Modüller | Nasıl açılır |
+| Group | Modules | How to enable |
 |---|---|---|
-| `doctor` | kurulum, izin ve sağlık kontrolleri | `--doctor` |
-| `core` | softwareupdate, mas, brew, node, python, rust, ruby, go, docker, cache, brew-services | varsayılan |
+| `doctor` | installation, permission and health checks | `--doctor` |
+| `core` | softwareupdate, mas, brew, node, python, rust, ruby, go, docker, cache, brew-services | default |
 | `extended` | deno, flutter, haskell, composer, asdf, mise, swift, gcloud, aws, az, heroku, dotnet, pyenv, krew, helm | `--extended` |
 | `editors` | vscode, vscode-insiders, cursor, windsurf, neovim, tmux, omz, fzf | `--editors` |
-| `deep-clean` | browser-cache, app-cache, mail-downloads, ios-backups, system-logs | `--deep-clean` (onay ister) |
+| `deep-clean` | browser-cache, app-cache, mail-downloads, ios-backups, system-logs | `--deep-clean` (asks for confirmation) |
 | `ollama` | ollama | `--ollama-update` |
-| `repos` | depolarda `fetch` ve yalnız fast-forward | `--repos [yol]` |
+| `repos` | `fetch` and fast-forward only in repositories | `--repos [path]` |
 | `audit` | audit-unmanaged, audit-broken-casks, audit-duplicates, audit-orphans | `--audit` |
-| `inventory` | inventory | `--inventory [yol]` |
+| `inventory` | inventory | `--inventory [path]` |
 
-Kurulu olmayan araçların modülleri atlanır.
+Modules for tools that are not installed are skipped.
 
-## Kurulum
+## Installation
 
-Gereken: macOS ve Bash 4.3 ya da üstü (`brew install bash`; betik sistemdeki 3.2 ile başlatılırsa
-Homebrew Bash'iyle kendini yeniden başlatır).
+Requirements: macOS and Bash 4.3 or later (`brew install bash`; if the script is started with the system's 3.2,
+it relaunches itself with Homebrew's Bash).
 
 ```bash
-install -m 755 macupdate /usr/local/bin/macupdate   # ya da PATH'teki başka bir dizin
+install -m 755 macupdate /usr/local/bin/macupdate   # or another directory on your PATH
 macupdate --init-config                              # ~/.config/macupdate/config.sh
 ```
 
-## Kullanım
+## Usage
 
 ```bash
-macupdate                      # güvenli çekirdek güncellemeler
-macupdate --report             # güncelleme yapmadan rapor
-macupdate --dry-run            # yapılacak komutları gösterir, hiçbirini çalıştırmaz
-macupdate --only brew,node     # seçili modüller
+macupdate                      # safe core updates
+macupdate --report             # report without updating
+macupdate --dry-run            # shows the commands it would run, runs none of them
+macupdate --only brew,node     # selected modules
 macupdate --list-modules
-macupdate --all                # extended + editors + maintenance (deep-clean dahil değil)
-macupdate --json               # insan özeti + JSON dosyası
+macupdate --all                # extended + editors + maintenance (deep-clean not included)
+macupdate --json               # human summary + JSON file
 ```
 
-Bütün seçenekler betiğin başındaki açıklamada. Log ve JSON `~/.cache/macupdate/` altına yazılır.
+All options are in the comment at the top of the script. The log and JSON are written under `~/.cache/macupdate/`.
 
-Çıkış kodları: `0` tamam, `1` en az bir modül hata verdi, `2` en az bir modül kısmi kaldı ya da yeniden
-başlatma gerekiyor, `64` kullanım hatası, `69` macOS değil, `75` başka bir macupdate çalışıyor.
+Exit codes: `0` all good, `1` at least one module failed, `2` at least one module was left partial or a restart
+is required, `64` usage error, `69` not macOS, `75` another macupdate is running.
 
-## Güvenlik ilkeleri
+## Safety principles
 
-- `--dry-run` değiştiren hiçbir komutu çalıştırmaz; yalnız salt okunur sorgular koşar. Yazdığı tek şey kendi
-  çalıştırma kayıtlarıdır: `~/.cache/macupdate/` altında o koşunun günlüğü, `latest.log` bağlantısı ve koşu
-  bitince kaldırılan kilit. Eski günlükler dry-run'da silinmez.
-- Varsayılan çalıştırma cache silmez; bunlar `--maintenance` ya da `--aggressive-clean` ister.
-- `deep-clean` silmeden önce onay ister; terminal yoksa `--yes` olmadan silmez.
-- conda'ya dokunulmaz; `sudo gem` ve `chown` yapılmaz.
-- `--repos` yalnız `git merge --ff-only` yapar; değişikliği olan, uzak dalı olmayan ya da ayrışmış depoya dokunmaz.
+- `--dry-run` never runs a command that changes anything; it only runs read-only queries. The only things it writes are
+  its own run records: under `~/.cache/macupdate/`, the log for that run, the `latest.log` link, and the lock that is
+  removed when the run ends. Old logs are not deleted in a dry run.
+- A default run does not delete caches; that requires `--maintenance` or `--aggressive-clean`.
+- `deep-clean` asks for confirmation before deleting; without a terminal it does not delete unless `--yes` is given.
+- conda is never touched; no `sudo gem` and no `chown`.
+- `--repos` only does `git merge --ff-only`; it does not touch a repository that has changes, has no remote branch, or has diverged.
 
-## Kendi kurulumuna uyarlama
+## Adapting it to your setup
 
-Ayarlar `~/.config/macupdate/config.sh` içinde durur (`macupdate --init-config` örnek dosyayı yazar):
+Settings live in `~/.config/macupdate/config.sh` (`macupdate --init-config` writes a sample file):
 
-- `GREEDY_EXCLUDE`: `--greedy` ile bile güncellenmeyecek cask'lar. Varsayılan boştur; kendi listeni eklemek için
-  `GREEDY_EXCLUDE+=(zoom slack)` gibi bir satır yaz.
-- `MAS_SKIP_IDS`: atlanacak Mac App Store uygulama kimlikleri, örneğin `MAS_SKIP_IDS+=(1569813296)`.
-- `REPOS_DIR` ve `REPOS_BUCKETS`: `--repos` hangi depolara bakar. Varsayılan yazarın dizin düzenidir:
-  `~/projects` altındaki `public`, `private` ve `clones` dizinlerinin doğrudan alt depoları. Kök dizinde bu adlarda
-  alt dizin yoksa kökün doğrudan alt depolarına bakılır; kök `--repos <yol>` ile de verilebilir.
+- `GREEDY_EXCLUDE`: casks that are not updated even with `--greedy`. Empty by default; to add your own list, write
+  a line such as `GREEDY_EXCLUDE+=(zoom slack)`.
+- `MAS_SKIP_IDS`: Mac App Store app IDs to skip, for example `MAS_SKIP_IDS+=(1569813296)`.
+- `REPOS_DIR` and `REPOS_BUCKETS`: which repositories `--repos` looks at. The default is the author's directory layout:
+  the direct child repositories of the `public`, `private` and `clones` directories under `~/projects`. If the root has no
+  subdirectories with these names, the root's direct child repositories are used; the root can also be given with `--repos <path>`.
 
-## Testler
+## Tests
 
 ```bash
 brew install bats-core
 bats tests/macupdate.bats
 ```
 
-Her test yalıtılmış bir `HOME` ve yalnız sahte komutlardan oluşan bir `PATH` kullanır; gerçek sisteme dokunmaz.
+Each test uses an isolated `HOME` and a `PATH` made up only of stub commands; it never touches the real system.
 
-## Lisans
+## License
 
 [MIT](LICENSE).
